@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "3552F66A98DB4C135868DE35F1B89DDCF45D3C4D7EFD79076A3BDFAD3C286D10"
+      "sha256": "E014BFFCA53C13D3AD774926B4207947C2864A9CE60CF848018381A136943483"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -30,7 +30,7 @@
     },
     {
       "path": "docs/sysop/doors.html",
-      "sha256": "AC40D5D1DA3B6283405929C66E691A33F5BCD03DC7EBC35C53C6937FC3F6E701"
+      "sha256": "D5C2947683D5E80D7AE0DE87B64045F3AFC02F86C0993CEFAC4F431B479117BA"
     },
     {
       "path": "docs/sysop/external-binkd-profile.html",
