@@ -1,18 +1,18 @@
-BUILDING SPITFIRE-X BBS 1.0.0b25
+BUILDING SPITFIRE-X BBS 1.0.0b27
 
 Start with a fresh extraction of SFX-1.0.0b7-Full-Source.zip from:
   https://github.com/xbit44/spitfire-x-bbs/releases/tag/v1.0.0b7
 Verify its SHA-256 against the b7 release checksums. Overlay the contents of
-the v1.0.0b25 source tag on SourceSnapshot, keeping all companion folders
+the v1.0.0b27 source tag on SourceSnapshot, keeping all companion folders
 and pinned inputs from the full archive. Make the overlay from a local Git clone.
-  git archive --format=tar -o b26-source.tar v1.0.0b25
-  tar -xf b26-source.tar -C /path/to/SourceSnapshot
+  git archive --format=tar -o b27-source.tar v1.0.0b27
+  tar -xf b27-source.tar -C /path/to/SourceSnapshot
 Use that SourceSnapshot for the commands below. The optional NetMail Center
 program builds with the netmailcenter CMake target on both platforms. See
 doors/netmailcenter/README.txt for its artwork and installation steps.
 
-The b26 source tag contains the pinned Windows SFX Guess r2 starter archive.
-For Linux, copy StarterRuntime/linux/sfxguess32 from the b26 corresponding
+The b27 source tag contains the pinned Windows SFX Guess r2 starter archive.
+For Linux, copy StarterRuntime/linux/sfxguess32 from the b27 corresponding
 source archive into linux-runtime-assets/doors/sfxguess32/sfxguess32.
 For FreeBSD, use StarterRuntime/freebsd/sfxguess32 as the Guess input in
 the FreeBSD starter binary directory. The source archive includes the
@@ -93,12 +93,12 @@ Use the complete Full-Source archive, not just individual C++ files. Extract
 it into a new folder with an unzip tool that preserves Unix permissions.
 Keep SourceSnapshot, linux-runtime-assets, ComponentSource and DoorSource
 together. On Ubuntu-family build hosts the usual prerequisites are:
-  sudo apt install build-essential cmake ninja-build perl python3 unzip
+  sudo apt install build-essential binutils cmake ninja-build perl python3 unzip
 This installs build tools, not SFX. Run the following steps as your normal
 account. The CMake version must be at least 3.22. From SourceSnapshot:
-  cmake --preset linux-gcc
-  cmake --build --preset linux-gcc --target SFXWeb SFXRuntime SFXHostLookup SFXBinkD SFXFileTransfer SFXQWKTransfer --parallel 4
-  python3 distribution/linux/stage-package.py --build-dir build/linux-gcc --output ../linux-install
+  cmake --preset linux-release-x86_64
+  cmake --build --preset linux-release-x86_64 --target SFXWeb SFXRuntime SFXHostLookup SFXBinkD SFXFileTransfer SFXQWKTransfer --parallel 4
+  python3 distribution/linux/stage-package.py --build-dir build/linux-release-x86_64 --output ../linux-install
   python3 ../linux-install/install.py
 
 The ../linux-install output above is a staging folder containing the
@@ -164,6 +164,16 @@ launcher, verify the version/settings and deliberately Start BBS. Retained
 transaction/recovery work needs its reported recovery flow, not deletion.
 Older uppercase layouts are not converted by this same-layout upgrade.
 
+The linux-release-x86_64 preset statically links the pinned libsodium and
+OpenSSL for the portable package. stage-package.py uses readelf to refuse
+a program that requires a shared libsodium or exceeds the Ubuntu 22.04 LTS
+glibc/libstdc++ ABI baseline. Build on that baseline for portable packages.
+Distro builds can choose
+-DSFX_PREFER_SYSTEM_LIBSODIUM=ON when building for their own package ABI.
+The linux-release-x86_64 preset statically links the pinned libsodium and
+OpenSSL for the portable package. stage-package.py uses readelf to refuse
+a program that requires a shared libsodium. Distro builds can choose
+-DSFX_PREFER_SYSTEM_LIBSODIUM=ON when building for their own package ABI.
 stage-package.py checks all inputs before creating its NEW output folder.
 It combines your six compiled SFX programs, current source-managed displays,
 Web files, help and launchers, and the pinned linux-runtime-assets supplied
@@ -202,7 +212,7 @@ DoorSource has separately identified Windows/Linux source variants and original
 licenses. Their program versions and external CA asset revision are recorded
 separately. Read the actual source manifests and build notes for each variant.
 
-Use the v1.0.0b25 source tag overlaid on the b7 Full-Source archive as described above.
+Use the v1.0.0b27 source tag overlaid on the b7 Full-Source archive as described above.
 
 The commands above are rebuild instructions. Actual delivered build origin
 and bounded source amendments are recorded in BUILD_INFO.json and

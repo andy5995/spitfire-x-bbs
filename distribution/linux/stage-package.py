@@ -5,8 +5,15 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
+import subprocess
 import sys
+import tempfile
+
+
+# The portable package supports the Ubuntu 22.04 LTS runtime baseline.
+PORTABLE_ABI = {'GLIBC': (2, 34), 'GLIBCXX': (3, 4, 30), 'CXXABI': (1, 3, 13)}
 
 
 def relative(value):
@@ -27,6 +34,30 @@ def ordinary_file(base, value):
     if not path.is_file():
         raise ValueError('Missing input: ' + str(path))
     return path
+
+
+def check_portable_linkage(data, path):
+    # Examine the same bytes the stager will write, without loading the program.
+    with tempfile.NamedTemporaryFile(suffix='.elf') as executable:
+        executable.write(data)
+        executable.flush()
+        result = subprocess.run(['readelf', '-dVW', executable.name],
+                                env=dict(os.environ, LC_ALL='C'), capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError('Cannot read ELF dynamic dependencies and ABI versions: ' + path)
+    for library in re.findall(r'\(NEEDED\).*?\[([^\]]+)\]', result.stdout):
+        name = PurePosixPath(library).name
+        if name == 'libsodium.so' or name.startswith('libsodium.so.'):
+            raise ValueError(f'{path} needs {library}. Rebuild with the linux-release-x86_64 preset.')
+
+    # Only the version needs section describes symbols required at runtime.
+    _, _, needs = result.stdout.partition('Version needs section ')
+    for family, version in re.findall(r'Name: (GLIBCXX|GLIBC|CXXABI)_([0-9.]+)\s', needs):
+        limit = PORTABLE_ABI[family]
+        if tuple(map(int, version.split('.'))) > limit:
+            supported = '.'.join(map(str, limit))
+            raise ValueError(f'{path} needs {family}_{version}, above the portable limit '
+                             f'{family}_{supported}. Build on the supported Linux baseline.')
 
 
 def stage(source, build, assets, output):
@@ -53,8 +84,10 @@ def stage(source, build, assets, output):
         sha = hashlib.sha256(data).hexdigest()
         if row['kind'] == 'asset' and (len(data) != row['bytes'] or sha != row['sha256']):
             raise ValueError('Pinned runtime asset differs: ' + row['path'])
-        if row['kind'] == 'build' and not (data[:5] == b'\x7fELF\x02' and data[5:6] == b'\x01' and data[18:20] == b'\x3e\x00'):
-            raise ValueError('Expected an AMD64 ELF build: ' + row['input'])
+        if row['kind'] == 'build':
+            if not (data[:6] == b'\x7fELF\x02\x01' and data[18:20] == b'\x3e\x00'):
+                raise ValueError('Expected an AMD64 ELF build: ' + row['input'])
+            check_portable_linkage(data, row['path'])
         mode = int(row['mode'], 8)
         if mode not in (0o600, 0o644, 0o700, 0o755) or row['policy'] not in ('fresh', 'always', 'stock-menus', 'stock-docs'):
             raise ValueError('Invalid package mode or policy.')

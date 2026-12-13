@@ -629,7 +629,7 @@ void test_sysop_sequence_optional_displays_and_post_commit_failures() {
             fixture.rates.observations.front().operation == "await",
             "threshold-derived SY verification is rate-admitted before secret verification");
     }
-    {
+    for (const bool blank_system_password : {false, true}) {
         Fixture fixture;
         fixture.accounts.policy_result = stored(policy(10, 10));
         fixture.accounts.account_result = stored(account("New Caller", 10));
@@ -645,9 +645,13 @@ void test_sysop_sequence_optional_displays_and_post_commit_failures() {
         script_review_confirm(fixture);
         fixture.registration_commit.results.push_back(
             {app::StorageStatus::success(), 42, 7, false});
-        fixture.terminal.script_secret_completed("registration.system_password", 8);
-        fixture.credentials.system_results.push_back(
-            {app::AuthenticationOperationCode::rejected, false, false, false, false});
+        if (blank_system_password) {
+            fixture.terminal.script_secret_outcome("registration.system_password", app::TerminalOutcome::empty);
+        } else {
+            fixture.terminal.script_secret_completed("registration.system_password", 8);
+            fixture.credentials.system_results.push_back(
+                {app::AuthenticationOperationCode::rejected, false, false, false, false});
+        }
         fixture.terminal.script_presentation("authentication.failure");
         fixture.terminal.script_visible("caller.name.first",
             app::TerminalOutcome::completed, "New");
@@ -703,7 +707,7 @@ void test_sysop_sequence_optional_displays_and_post_commit_failures() {
             std::count_if(fixture.credentials.observations.begin(),
                     fixture.credentials.observations.end(), [](const auto& observation) {
                         return observation.operation == "verify_system";
-                    }) == 2,
+                    }) == (blank_system_password ? 1 : 2),
             "questionnaire and commit are not repeated and the later SY follows a successful ordinary verification");
         require(fixture.admission.requests.size() == 1 &&
             fixture.session_commit.requests.size() == 1 &&

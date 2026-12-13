@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "9EA33C9BE7AB26ACAF9CFB15CD2A9C86B3AED3FF02228617AE915CC0D566BAD7"
+      "sha256": "DFF872AD00C0E2FAEC6F4B7EE4715351A86556B7FFDBB8BB72FDC72316BE5DD8"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -58,7 +58,7 @@
     },
     {
       "path": "docs/sysop/get-ready.html",
-      "sha256": "AC991770CBF85A5816A0F417247851ADA1018081E4373D85BD1D9D84CAC2D42C"
+      "sha256": "9D24DA6FCA0E2EAE183A99C37580376E4F66865D614785052FDB5F8EA3EF7BE5"
     },
     {
       "path": "docs/sysop/images/sfx-about-approved.png",
@@ -70,7 +70,7 @@
     },
     {
       "path": "docs/sysop/linux-prerequisites.html",
-      "sha256": "54F7B79163EC8FAB98F4B747A946B4777790164AD4FC5F4D6B0D9D89FEF89449"
+      "sha256": "DF80239EA145F0C30B1A064E2400609B161AF998E44C5CB572603DE9F4838CF7"
     },
     {
       "path": "docs/sysop/maintenance-recovery.html",

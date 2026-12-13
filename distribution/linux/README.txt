@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____    1.0.0b26     ____
+                               _____    1.0.0b27     ____
                                  ___________________
 
 
@@ -19,11 +19,10 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b26
+                         Linux AMD64 v1.0.0b27
 
-          This package uses the host libsodium 1.0.18 or later.
-          On Pop!_OS 22.04 install libsodium23 with the system package manager
-          if the library is missing. This build includes OpenSSL 3.5.9.
+          Ubuntu 22.04 LTS is the portable package baseline.
+          This package statically links libsodium 1.0.22 and OpenSSL 3.5.9.
 
 
 
@@ -66,9 +65,11 @@
         -----------------------------------------------------------------------
 
              Run SFX as your normal Linux account. This ready-built package
-        needs native x86-64 / AMD64 Linux with Python 3.8 or newer, glibc 2.30
-        or newer, libstdc++ providing GLIBCXX_3.4.26 and CXXABI_1.3.11, and
-        libgcc. No compiler is needed to install it.
+        needs native x86-64 / AMD64 Linux with Python 3.8 or newer, glibc 2.34
+        or newer, libstdc++ providing GLIBCXX_3.4.30 and CXXABI_1.3.13, and
+        libgcc. SFX uses the system timezone database. On a minimal Linux
+        install without /usr/share/zoneinfo/zone.tab, install the distro
+        tzdata package before starting SFX. No compiler is needed.
 
              Native SFX testing has used Pop!_OS 22.04 and Mint 22.3 at the
         recorded scopes. See the release notes for this package's actual
@@ -99,8 +100,8 @@
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b26-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b26-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b27-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b27-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -270,7 +271,7 @@
              Download the new single .tar.gz and compare its checksum with
         the SHA-256 published with the release:
 
-            sha256sum spitfire-x-1.0.0b26-linux-x86_64.tar.gz
+            sha256sum spitfire-x-1.0.0b27-linux-x86_64.tar.gz
 
              The installer takes its own verified snapshot of the board
         (see 5.3), but a second copy costs little. In the Control Panel,
@@ -295,8 +296,8 @@
         inside your board. Ask the new installer what it would do. --check
         reads your board and changes nothing:
 
-            tar -xzf spitfire-x-1.0.0b26-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b26-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b27-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b27-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --check
 
              The report shows the installed and new versions, how many
