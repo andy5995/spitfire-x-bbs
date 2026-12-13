@@ -23,8 +23,8 @@
 #include <sys/socket.h>
 #if defined(__FreeBSD__)
 #include <sys/capsicum.h>
-#include "sfx_qwk_helper_hash.hpp"
 #endif
+#include "sfx_qwk_helper_hash.hpp"
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -37,11 +37,7 @@ namespace app=application;
 namespace host=platform::linux_host;
 using FD=host::FileDescriptor;
 using Direction=qwk_packet_detail::Direction;
-#if defined(__FreeBSD__)
-constexpr std::string_view helper_hash=SFX_FREEBSD_QWK_HELPER_SHA256;
-#else
-constexpr std::string_view helper_hash="cc5cabb21216fe4b99b2582560e89280bb785782aa13f441c4476c3426826c7a";
-#endif
+constexpr std::string_view helper_hash=SFX_QWK_HELPER_SHA256;
 void require(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 struct stat status(int fd){struct stat s{};require(fstat(fd,&s)==0,"packet_stat");return s;}
 std::string snapshot(int fd,std::size_t limit,const std::function<bool()>& cancelled={}){

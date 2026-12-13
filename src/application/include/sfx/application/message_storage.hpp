@@ -204,6 +204,21 @@ public:
     // Manual list/Previous opens require current query scope/visibility instead.
     virtual StorageResult<OpenedMessage> open_query_message(const MessageActor&, const MessageQueryContext&,
         MessageId, bool traversal, bool history, bool preview=false) = 0;
+    virtual StorageResult<MessageEditorPreferences> editor_preferences(const MessageActor&) {
+        return {StorageStatus::success(), MessageEditorPreferences{}};
+    }
+    virtual StorageStatus set_editor_preference(const MessageActor&, unsigned) {
+        return {StorageErrorCode::permission_denied, "save editor preference"};
+    }
+    virtual StorageResult<std::optional<SavedMessageDraft>> saved_draft(const MessageActor&) {
+        return {StorageStatus::success(), std::optional<SavedMessageDraft>{}};
+    }
+    virtual StorageStatus save_draft(const MessageActor&, const SavedMessageDraft&, std::optional<Identifier128>) {
+        return {StorageErrorCode::permission_denied, "save message draft"};
+    }
+    virtual StorageStatus delete_draft(const MessageActor&, Identifier128) {
+        return {StorageErrorCode::permission_denied, "delete message draft"};
+    }
     virtual StorageResult<ComposeContext> begin_message(const MessageActor&, const MessageTarget&,
         std::optional<MessageId> parent = {}) = 0;
     virtual StorageResult<CommittedMessage> commit_message(const CommitMessageRequest&) = 0;

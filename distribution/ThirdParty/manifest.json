@@ -159,6 +159,11 @@
       "path": "distribution/ThirdParty/notices/Moebius-UPSTREAM-README.md",
       "destination": "Docs/ThirdParty/notices/Moebius-UPSTREAM-README.md",
       "sha256": "2B06E38A289A59BABA0B5F6E60700440672BBD59D80D1E919C7846099B9F6D7A"
+    },
+    {
+      "path": "distribution/ThirdParty/SCOWL-LICENSE.txt",
+      "destination": "Docs/ThirdParty/SCOWL-LICENSE.txt",
+      "sha256": "1910E430ACC36C31AF630D67B3E38F867C4FD9AE6E9EDB9998433E43EF97EE8F"
     }
   ]
 }

@@ -14,6 +14,7 @@
 #endif
 #include <map>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -159,13 +160,17 @@ struct FilePayloadDirectory::Impl {
 };
 struct FilePayloadLease::Impl {
     std::shared_ptr<FilePayloadDirectory::Impl> directory;
-    Path path;std::string name;FileDescriptor file;struct stat stamp{};
+    Path path;std::string name;FileDescriptor file;mutable struct stat stamp{};
     app::FileObjectIdentity logical;
     std::uint64_t limit{},reservation{};bool writing{},mutation{},sealed{},removed{},transfer_active{};
 #if defined(__FreeBSD__)
     FileDescriptor transfer_budget;
+    std::optional<std::array<std::uint8_t,32>> backup_digest;
+    mutable bool backup_identity_reported{};
+    mutable std::uint64_t backup_revision{};
 #endif
-    Impl(std::shared_ptr<FilePayloadDirectory::Impl> d,std::string n,bool fresh,bool mutate,std::uint64_t maximum,bool reopen=false):
+    Impl(std::shared_ptr<FilePayloadDirectory::Impl> d,std::string n,bool fresh,bool mutate,std::uint64_t maximum,bool reopen=false,
+        bool immutable_backup=false,const Progress& progress={}):
         directory(std::move(d)),path(directory->path/leaf(n)),name(std::move(n)),limit(maximum),writing(fresh||reopen),mutation(mutate||fresh){
         std::lock_guard<std::recursive_mutex> guard(operations);directory->live();
         require(!directory->input||(!fresh&&!reopen&&(!mutate||directory->move)),"file_import_source_not_output");
@@ -179,6 +184,16 @@ struct FilePayloadLease::Impl {
         stamp=status(file.get());validate();
         logical=fresh?directory->bindings->created(path,file.get()):directory->bindings->existing(path,file.get());
         require(valid_identity(logical),"file_portable_identity_unavailable");
+#if defined(__FreeBSD__)
+        if(immutable_backup) {
+            require(directory->private_custody&&!writing&&!mutation,"backup_read_requires_private_file");
+            require(static_cast<std::uint64_t>(stamp.st_size)<=limit,"backup_read_limit");
+            backup_digest=read_stable_backup_digest(progress);
+        }
+#else
+        (void)immutable_backup;
+        (void)progress;
+#endif
         live();if(fresh){require(fsync(directory->directory.get())==0,"file_create_directory_flush_failed");reserve(maximum);}
     }
     ~Impl(){std::lock_guard<std::recursive_mutex> guard(operations);release();}
@@ -190,10 +205,44 @@ struct FilePayloadLease::Impl {
         require(fstatat(directory->directory.get(),name.c_str(),&named,AT_SYMLINK_NOFOLLOW)==0&&
             same_object(current,named)&&S_ISREG(named.st_mode),"file_payload_name_replaced");
     }
+#if defined(__FreeBSD__)
+    bool same_backup_metadata(const struct stat& current)const{
+        return same_content_stamp(stamp,current)&&stamp.st_uid==current.st_uid&&
+            stamp.st_gid==current.st_gid&&stamp.st_mode==current.st_mode&&
+            stamp.st_nlink==current.st_nlink&&stamp.st_flags==current.st_flags;
+    }
+    std::array<std::uint8_t,32> read_stable_backup_digest(const Progress& progress={})const{
+        // UFS can complete its own inode change-time update while this
+        // reader holds the file. Compare bytes from a stable read on the
+        // same descriptor, and keep all other metadata and name checks.
+        for(unsigned attempt=0;attempt<3;++attempt){
+            validate();
+            const auto before=status(file.get());
+            require(same_backup_metadata(before),"file_payload_changed");
+            const auto current=digest(file.get(),static_cast<std::uint64_t>(before.st_size),progress);
+            validate();
+            const auto after=status(file.get());
+            require(same_backup_metadata(after),"file_payload_changed");
+            if(same_stamp(before,after)){
+                if(backup_digest){
+                    require(current==*backup_digest,"file_payload_changed");
+                    if(!same_stamp(stamp,after))++backup_revision;
+                }
+                stamp=after;
+                return current;
+            }
+        }
+        throw std::runtime_error("file_payload_changed");
+    }
+#endif
     void live()const{
         require(!removed&&bool(file),"file_lease_closed");
         require(!transfer_active,"file_transfer_child_active");directory->live();validate();
-        require(same_stamp(stamp,status(file.get())),"file_payload_changed");
+        if(same_stamp(stamp,status(file.get())))return;
+#if defined(__FreeBSD__)
+        if(backup_digest){(void)read_stable_backup_digest();return;}
+#endif
+        throw std::runtime_error("file_payload_changed");
     }
     void release(){if(reservation){reserved[stamp.st_dev]-=reservation;reservation=0;}}
     void reserve(std::uint64_t bytes){directory->space(bytes);require(reserved[stamp.st_dev]<=UINT64_MAX-bytes,"file_reservation_overflow");reserved[stamp.st_dev]+=bytes;reservation=bytes;}
@@ -282,6 +331,15 @@ std::vector<std::string> FilePayloadDirectory::names(std::size_t maximum)const{
     std::sort(result.begin(),result.end());return result;
 }
 FilePayloadLease FilePayloadDirectory::read(std::string_view name,bool mutate)const{return FilePayloadLease(std::make_unique<FilePayloadLease::Impl>(impl_,std::string(name),false,mutate,0));}
+FilePayloadLease FilePayloadDirectory::read_backup(std::string_view name,const Progress& progress,std::uint64_t maximum)const{
+#if defined(__FreeBSD__)
+    return FilePayloadLease(std::make_unique<FilePayloadLease::Impl>(impl_,std::string(name),false,false,maximum,false,true,progress));
+#else
+    (void)progress;
+    (void)maximum;
+    return read(name);
+#endif
+}
 FilePayloadDirectory FilePayloadDirectory::for_in_place_import(std::shared_ptr<IFilePayloadBindings> bindings)const{
     std::lock_guard<std::recursive_mutex> guard(operations);impl_->live();require(!impl_->input&&bool(bindings),"file_in_place_import_area_required");
     auto input=std::make_shared<Impl>(impl_->path,std::move(bindings),true,false,false);
@@ -331,7 +389,29 @@ FilePayloadLease::FilePayloadLease(FilePayloadLease&&)noexcept=default;
 FilePayloadLease& FilePayloadLease::operator=(FilePayloadLease&&)noexcept=default;
 std::string FilePayloadLease::name()const{return impl_->name;}
 const Path& FilePayloadLease::path()const noexcept{return impl_->path;}
+std::uint64_t FilePayloadLease::backup_read_revision()const{
+    impl_->live();
+#if defined(__FreeBSD__)
+    return impl_->backup_revision;
+#else
+    return 0;
+#endif
+}
 std::vector<std::uint8_t> FilePayloadLease::read(std::uint64_t offset,std::size_t maximum)const{
+#if defined(__FreeBSD__)
+    if(impl_->backup_digest){
+        // Discard bytes read across a change-time update. The revalidated
+        // digest tells us the current file matches, not what an earlier
+        // read may have observed.
+        for(unsigned attempt=0;attempt<3;++attempt){
+            const auto revision=backup_read_revision();
+            require(offset<=static_cast<std::uint64_t>(impl_->stamp.st_size),"file_read_bound");
+            auto bytes=read_at(impl_->file.get(),offset,maximum);
+            if(revision==backup_read_revision())return bytes;
+        }
+        throw std::runtime_error("file_payload_changed");
+    }
+#endif
     impl_->live();require(offset<=static_cast<std::uint64_t>(impl_->stamp.st_size),"file_read_bound");const auto bytes=read_at(impl_->file.get(),offset,maximum);impl_->live();return bytes;
 }
 void FilePayloadLease::append(const std::uint8_t* bytes,std::size_t count){
@@ -451,7 +531,21 @@ std::uint64_t FilePayloadLease::byte_count()const{impl_->live();return static_ca
 app::FilePayloadIdentity FilePayloadLease::identity(const Progress& progress)const{
     std::lock_guard<std::recursive_mutex> guard(operations);impl_->seal();app::FilePayloadIdentity result;
     result.bytes=static_cast<std::uint64_t>(impl_->stamp.st_size);result.volume=impl_->logical.volume;result.file_id=impl_->logical.file_id;
-    require(!impl_->writing||result.bytes<=impl_->limit,"file_external_actual_size_limit");result.sha256=digest(impl_->file.get(),result.bytes,progress);impl_->live();
+    require(!impl_->writing||result.bytes<=impl_->limit,"file_external_actual_size_limit");
+#if defined(__FreeBSD__)
+    if(impl_->backup_digest&&!impl_->backup_identity_reported){
+        require(!progress||progress(result.bytes,result.bytes),"file_hash_cancelled");
+        result.sha256=*impl_->backup_digest;
+        impl_->backup_identity_reported=true;
+    }else
+#endif
+    {
+        result.sha256=digest(impl_->file.get(),result.bytes,progress);
+#if defined(__FreeBSD__)
+        if(impl_->backup_digest)require(result.sha256==*impl_->backup_digest,"file_payload_changed");
+#endif
+    }
+    impl_->live();
     const auto before=impl_->stamp;
     impl_->directory->bindings->checkpoint(impl_->path,impl_->file.get(),result);
     if(impl_->directory->input&&impl_->directory->bindings->protects_import_permissions()&&(before.st_mode&077)!=0){

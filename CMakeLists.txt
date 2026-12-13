@@ -199,6 +199,7 @@ add_library(sfx_application STATIC
     src/application/src/message_source.cpp
     src/application/src/message_receive.cpp
     src/application/src/message_editor.cpp
+    src/application/src/message_editor_controls.cpp
     src/application/src/newsletter_editor.cpp
     src/application/src/message_arrival.cpp
     src/application/src/message_compose.cpp
@@ -428,17 +429,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     add_library(sfx_linux_file_transfer STATIC src/apps/runtime/linux_file_transfer.cpp)
     target_include_directories(sfx_linux_file_transfer PUBLIC src/apps/runtime)
     target_link_libraries(sfx_linux_file_transfer PUBLIC sfx_linux_file_payload sfx::application PRIVATE sfx::libsodium Threads::Threads)
-    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
-        set(sfx_helper_hash_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/freebsd-file-transfer")
-        set(sfx_helper_hash "${sfx_helper_hash_dir}/sfx_file_helper_hash.hpp")
-        add_custom_command(OUTPUT "${sfx_helper_hash}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${sfx_helper_hash_dir}"
-            COMMAND "${CMAKE_COMMAND}" "-DHELPER=$<TARGET_FILE:SFXFileTransfer>"
-                "-DOUT=${sfx_helper_hash}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteFileHelperHash.cmake"
-            DEPENDS SFXFileTransfer "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteFileHelperHash.cmake" VERBATIM)
-        target_sources(sfx_linux_file_transfer PRIVATE "${sfx_helper_hash}")
-        target_include_directories(sfx_linux_file_transfer PRIVATE "${sfx_helper_hash_dir}")
-    endif()
+    sfx_bind_transfer_helper(sfx_linux_file_transfer SFXFileTransfer
+        sfx_file_helper_hash.hpp SFX_FILE_HELPER_SHA256)
     sfx_configure_portable_target(sfx_linux_file_transfer)
     add_library(sfx_linux_qwk_spool STATIC src/apps/runtime/linux_qwk_reply_spool.cpp)
     target_include_directories(sfx_linux_qwk_spool PUBLIC src/apps/runtime)
@@ -447,17 +439,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     add_library(sfx_linux_qwk_transfer STATIC src/apps/runtime/linux_qwk_transfer.cpp)
     target_include_directories(sfx_linux_qwk_transfer PUBLIC src/apps/runtime)
     target_link_libraries(sfx_linux_qwk_transfer PUBLIC sfx_linux_qwk_spool sfx::archive PRIVATE sfx::libsodium Threads::Threads)
-    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
-        set(sfx_qwk_hash_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/freebsd-qwk-transfer")
-        set(sfx_qwk_hash "${sfx_qwk_hash_dir}/sfx_qwk_helper_hash.hpp")
-        add_custom_command(OUTPUT "${sfx_qwk_hash}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${sfx_qwk_hash_dir}"
-            COMMAND "${CMAKE_COMMAND}" "-DHELPER=$<TARGET_FILE:SFXQWKTransfer>" "-DOUT=${sfx_qwk_hash}"
-                "-DHASH_MACRO=SFX_FREEBSD_QWK_HELPER_SHA256" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteFileHelperHash.cmake"
-            DEPENDS SFXQWKTransfer "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteFileHelperHash.cmake" VERBATIM)
-        target_sources(sfx_linux_qwk_transfer PRIVATE "${sfx_qwk_hash}")
-        target_include_directories(sfx_linux_qwk_transfer PRIVATE "${sfx_qwk_hash_dir}")
-    endif()
+    sfx_bind_transfer_helper(sfx_linux_qwk_transfer SFXQWKTransfer
+        sfx_qwk_helper_hash.hpp SFX_QWK_HELPER_SHA256)
     sfx_configure_portable_target(sfx_linux_qwk_transfer)
     add_library(sfx_linux_caller_files STATIC src/apps/runtime/linux_caller_files.cpp src/apps/runtime/linux_file_viewer.cpp)
     target_link_libraries(sfx_linux_caller_files PUBLIC sfx_linux_file_transfer sfx_linux_file_intake sfx_linux_file_scanner)
@@ -869,6 +852,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
         string(TOLOWER "${product}" native_output)
         set_target_properties(${product} PROPERTIES OUTPUT_NAME "${native_output}")
     endforeach()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(sfx_transfer_package_binding "${CMAKE_CURRENT_BINARY_DIR}/sfx-transfer-package-binding.json")
+        add_custom_command(TARGET SFXRuntime POST_BUILD
+            BYPRODUCTS "${sfx_transfer_package_binding}"
+            COMMAND "${CMAKE_COMMAND}"
+                "-DRUNTIME=$<TARGET_FILE:SFXRuntime>"
+                "-DFILE_HELPER=$<TARGET_FILE:SFXFileTransfer>"
+                "-DQWK_HELPER=$<TARGET_FILE:SFXQWKTransfer>"
+                "-DHASH_DIR=${CMAKE_CURRENT_BINARY_DIR}/generated/transfer-helpers"
+                "-DOUT=${sfx_transfer_package_binding}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteTransferPackageBinding.cmake"
+            VERBATIM)
+        set_property(TARGET SFXRuntime APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteTransferPackageBinding.cmake")
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
         include(cmake/SfxFreeBSDInstall.cmake)
     endif()
@@ -1351,6 +1349,8 @@ if(WIN32)
     endforeach()
     list(APPEND SFX_STOCK_MENU_ASSETS
         "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/graphics-help.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/taglines.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/spelling-us.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/SFX-Stock-Graphics-Artwork.zip")
     list(APPEND SFX_STOCK_MENU_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/bulletin.ans"
         "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/bulletin.asc" "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Display/bullet2.asc"

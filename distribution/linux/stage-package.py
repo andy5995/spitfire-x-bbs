@@ -60,6 +60,11 @@ def stage(source, build, assets, output):
             raise ValueError('Invalid package mode or policy.')
         plans.append((target, data, dict(path=row['path'], bytes=len(data), sha256=sha,
                                         mode=row['mode'], policy=row['policy'])))
+    binding = json.loads(ordinary_file(build, 'sfx-transfer-package-binding.json').read_text(encoding='utf-8'))
+    transfer_paths = {'bin/sfxruntime', 'bin/tools/sfxfiletransfer', 'bin/tools/sfxqwktransfer'}
+    staged_binding = {row['path']: row['sha256'] for _, _, row in plans if row['path'] in transfer_paths}
+    if staged_binding.keys() != transfer_paths or binding != staged_binding:
+        raise ValueError('Runtime and transfer helpers must match the same CMake build.')
     controls = {name: ordinary_file(source, 'distribution/linux/' + name).read_bytes()
                 for name in ('install.py', 'legacy-docs-rc12.json')}
     controls['README.txt'] = next(data for _, data, row in plans if row['path'] == 'readme.txt')

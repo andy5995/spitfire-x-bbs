@@ -1,15 +1,29 @@
 {
   "format": 1,
-  "version": "1.0.0b25",
+  "version": "1.0.0b26",
   "platform": "linux-amd64",
   "layout_schema": "linux-lowercase-v1",
   "files": [
     {
-      "path": "bin/tools/install-clamav",
-      "mode": "0700",
+      "path": "bin/sfx-top",
+      "mode": "0755",
       "policy": "always",
       "kind": "source",
-      "input": "distribution/linux/install-clamav.py"
+      "input": "distribution/linux/SFX-Top"
+    },
+    {
+      "path": "bin/sfxbinkd",
+      "mode": "0700",
+      "policy": "always",
+      "kind": "build",
+      "input": "sfxbinkd"
+    },
+    {
+      "path": "bin/sfxhostlookup",
+      "mode": "0700",
+      "policy": "always",
+      "kind": "build",
+      "input": "sfxhostlookup"
     },
     {
       "path": "bin/sfxruntime",
@@ -26,18 +40,25 @@
       "input": "sfxweb"
     },
     {
-      "path": "bin/sfxhostlookup",
+      "path": "bin/tools/install-clamav",
       "mode": "0700",
       "policy": "always",
-      "kind": "build",
-      "input": "sfxhostlookup"
+      "kind": "source",
+      "input": "distribution/linux/install-clamav.py"
     },
     {
-      "path": "bin/sfxbinkd",
+      "path": "bin/tools/linux_dos_pop22_amd64.json",
+      "mode": "0600",
+      "policy": "always",
+      "kind": "source",
+      "input": "scripts/linux_dos_pop22_amd64.json"
+    },
+    {
+      "path": "bin/tools/prepare_linux_dos.py",
       "mode": "0700",
       "policy": "always",
-      "kind": "build",
-      "input": "sfxbinkd"
+      "kind": "source",
+      "input": "scripts/prepare_linux_dos.py"
     },
     {
       "path": "bin/tools/sfxfiletransfer",
@@ -54,74 +75,32 @@
       "input": "sfxqwktransfer"
     },
     {
-      "path": "spitfire-x",
-      "mode": "0755",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/Spitfire-X"
-    },
-    {
-      "path": "sfx-top",
-      "mode": "0755",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/SFX-Top-Launcher"
-    },
-    {
-      "path": "bin/sfx-top",
-      "mode": "0755",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/SFX-Top"
-    },
-    {
-      "path": "prepare-sfx",
-      "mode": "0755",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/Prepare-SFX"
-    },
-    {
-      "path": "bin/tools/prepare_linux_dos.py",
-      "mode": "0700",
-      "policy": "always",
-      "kind": "source",
-      "input": "scripts/prepare_linux_dos.py"
-    },
-    {
-      "path": "bin/tools/linux_dos_pop22_amd64.json",
+      "path": "config/ansi-speed.ini",
       "mode": "0600",
-      "policy": "always",
+      "policy": "fresh",
       "kind": "source",
-      "input": "scripts/linux_dos_pop22_amd64.json"
+      "input": "distribution/Config/ansi-speed.ini"
     },
     {
-      "path": "docs/linux_dos_doors.txt",
-      "mode": "0644",
-      "policy": "always",
+      "path": "config/door-catalog.json",
+      "mode": "0600",
+      "policy": "fresh",
       "kind": "source",
-      "input": "docs/LINUX_DOS_DOORS.txt"
+      "input": "distribution/Config/door-catalog.json"
     },
     {
-      "path": "web/index.html",
-      "mode": "0644",
-      "policy": "always",
+      "path": "config/jxl.ini",
+      "mode": "0600",
+      "policy": "fresh",
       "kind": "source",
-      "input": "src/apps/linux_web/index.html"
+      "input": "distribution/Config/jxl.ini"
     },
     {
-      "path": "web/app.js",
-      "mode": "0644",
-      "policy": "always",
+      "path": "config/linux-layout.v1",
+      "mode": "0600",
+      "policy": "fresh",
       "kind": "source",
-      "input": "src/apps/linux_web/app.js"
-    },
-    {
-      "path": "web/app.css",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "src/apps/linux_web/app.css"
+      "input": "distribution/linux/linux-layout.v1"
     },
     {
       "path": "display/batch.ans",
@@ -215,6 +194,13 @@
       "input": "distribution/Display/file.asc"
     },
     {
+      "path": "display/graphics-help.txt",
+      "mode": "0600",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Display/graphics-help.txt"
+    },
+    {
       "path": "display/main.ans",
       "mode": "0644",
       "policy": "fresh",
@@ -271,27 +257,6 @@
       "input": "distribution/Display/qwk.asc"
     },
     {
-      "path": "display/spitfire-x.ans",
-      "mode": "0644",
-      "policy": "fresh",
-      "kind": "source",
-      "input": "distribution/Display/spitfire-x.ans"
-    },
-    {
-      "path": "config/door-catalog.json",
-      "mode": "0600",
-      "policy": "fresh",
-      "kind": "source",
-      "input": "distribution/Config/door-catalog.json"
-    },
-    {
-      "path": "display/graphics-help.txt",
-      "mode": "0600",
-      "policy": "fresh",
-      "kind": "source",
-      "input": "distribution/Display/graphics-help.txt"
-    },
-    {
       "path": "display/sfx-stock-graphics-artwork.zip",
       "mode": "0600",
       "policy": "fresh",
@@ -299,11 +264,18 @@
       "input": "distribution/Display/SFX-Stock-Graphics-Artwork.zip"
     },
     {
-      "path": "display/thoughts.zip",
+      "path": "display/spelling-us.txt",
       "mode": "0644",
       "policy": "fresh",
       "kind": "source",
-      "input": "distribution/Display/thoughts.zip"
+      "input": "distribution/Display/spelling-us.txt"
+    },
+    {
+      "path": "display/spitfire-x.ans",
+      "mode": "0644",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Display/spitfire-x.ans"
     },
     {
       "path": "display/sysop.ans",
@@ -320,6 +292,20 @@
       "input": "distribution/Display/sysop.asc"
     },
     {
+      "path": "display/taglines.txt",
+      "mode": "0644",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Display/taglines.txt"
+    },
+    {
+      "path": "display/thoughts.zip",
+      "mode": "0644",
+      "policy": "fresh",
+      "kind": "source",
+      "input": "distribution/Display/thoughts.zip"
+    },
+    {
       "path": "display/your.ans",
       "mode": "0644",
       "policy": "fresh",
@@ -332,6 +318,180 @@
       "policy": "fresh",
       "kind": "source",
       "input": "distribution/Display/your.asc"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/file_id.diz",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/file_id.diz",
+      "bytes": 280,
+      "sha256": "cecb130ba0f6361f810c322910998d6bd2cdc9dad9502c756a8e4d1ce035e771"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/license",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/license",
+      "bytes": 1065,
+      "sha256": "d33f9c1e99b0923206b00c9c96126ec645272331de09aaa14038b428492e53ad"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/curl.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/curl.txt",
+      "bytes": 1088,
+      "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/dependencies.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/dependencies.txt",
+      "bytes": 702,
+      "sha256": "1d3118f20e5fc86825770730ff1b6e048189270b0050b61c463fe4bfd6c55dab"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/lexbor-notice.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/lexbor-notice.txt",
+      "bytes": 606,
+      "sha256": "b87f965fd2eba846a0a502d633dd7e7a680b93de5c514c404c948ccf1e5c9dc7"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/lexbor.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/lexbor.txt",
+      "bytes": 12261,
+      "sha256": "7321caa1f366dfbebf799b6c6c2604772dbb12ef10ed6a6b7cbb384b3401c4dd"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/linux-runtime.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/linux-runtime.txt",
+      "bytes": 57654,
+      "sha256": "37269efba3bccf99e0c1efa3b63555f4071fa5b99ff1b496e47f59c393b7add8"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/mbedtls.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/mbedtls.txt",
+      "bytes": 29852,
+      "sha256": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/mozilla-ca-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/mozilla-ca-license.txt",
+      "bytes": 16726,
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/mozilla-ca-provenance.md",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/mozilla-ca-provenance.md",
+      "bytes": 237,
+      "sha256": "fe58df74ec77618111b4e42b22eec6d0b42187df7f5634aa4d2c6a4fa4b712a4"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/nlohmann-json.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/nlohmann-json.txt",
+      "bytes": 1075,
+      "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/pugixml.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/pugixml.txt",
+      "bytes": 1079,
+      "sha256": "0d0b3772af2fa45628a548a3b34583707ebcc68bb6f83ec48ca273aab4a510f1"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/notices/zlib.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/notices/zlib.txt",
+      "bytes": 1002,
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/qualification.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/newswire-x-rss/qualification.txt",
+      "bytes": 306,
+      "sha256": "df4caa6c6ead6f69c6a55555d56cd3b74de147ab77c4031f26a1e7087d6fc853"
+    },
+    {
+      "path": "docs/doors/newswire-x-rss/sysop.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/door-help/newswire-x-rss/sysop.txt"
+    },
+    {
+      "path": "docs/doors/sfxguess32/file_id.diz",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/sfxguess32/file_id.diz",
+      "bytes": 238,
+      "sha256": "22565874bad416fc2f888c02acaedb3829d6cb39598deb190cf50d3fe71cf314"
+    },
+    {
+      "path": "docs/doors/sfxguess32/license",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/sfxguess32/license",
+      "bytes": 1065,
+      "sha256": "d33f9c1e99b0923206b00c9c96126ec645272331de09aaa14038b428492e53ad"
+    },
+    {
+      "path": "docs/doors/sfxguess32/sysop.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/door-help/sfxguess32/sysop.txt"
+    },
+    {
+      "path": "docs/doors/sfxguess32/third_party.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "asset",
+      "input": "docs/doors/sfxguess32/third_party.txt",
+      "bytes": 57650,
+      "sha256": "810e144d71bb6e433392b690e50b5305813f3bfd778ed452813d676e258265a3"
+    },
+    {
+      "path": "docs/linux_dos_doors.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "docs/LINUX_DOS_DOORS.txt"
     },
     {
       "path": "docs/sysop/assets/search-index.js",
@@ -495,21 +655,6 @@
       "input": "docs/sysop/wiki.html"
     },
     {
-      "path": "readme.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/README.txt",
-      "transform": "ascii-crlf"
-    },
-    {
-      "path": "docs/thirdparty/sfx-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/SFX-LICENSE.txt"
-    },
-    {
       "path": "docs/thirdparty/licenses/sfxexec/copying",
       "mode": "0644",
       "policy": "always",
@@ -524,11 +669,39 @@
       "input": "distribution/ThirdParty/licenses/SFXEXEC/COPYING.LIB"
     },
     {
+      "path": "docs/thirdparty/notices/cctz-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "third_party/cctz/2.5/source/LICENSE"
+    },
+    {
       "path": "docs/thirdparty/notices/cldr-license.txt",
       "mode": "0644",
       "policy": "always",
       "kind": "source",
       "input": "distribution/ThirdParty/notices/CLDR-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/cpp-httplib-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/cpp-httplib-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/curl-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/curl-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/curl-provenance.md",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/curl-PROVENANCE.md"
     },
     {
       "path": "docs/thirdparty/notices/deucessh-libcrux-notice.txt",
@@ -559,90 +732,6 @@
       "input": "distribution/ThirdParty/notices/General-File-Helper-NOTICES.md"
     },
     {
-      "path": "docs/thirdparty/notices/mozilla-ca-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/Mozilla-CA-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/mozilla-ca-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/Mozilla-CA-PROVENANCE.md"
-    },
-    {
-      "path": "docs/thirdparty/notices/openssl-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/OpenSSL-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/openssl-tls-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/OpenSSL-TLS-PROVENANCE.md"
-    },
-    {
-      "path": "docs/thirdparty/notices/sfxexec-notice.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/SFXEXEC-NOTICE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/sqlite-license.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/SQLite-LICENSE.md"
-    },
-    {
-      "path": "docs/thirdparty/notices/seclists-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/SecLists-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/seclists-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/SecLists-PROVENANCE.md"
-    },
-    {
-      "path": "docs/thirdparty/notices/unicode-casefolding-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/Unicode-CaseFolding-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/cpp-httplib-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/cpp-httplib-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/curl-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/curl-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/curl-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/curl-PROVENANCE.md"
-    },
-    {
       "path": "docs/thirdparty/notices/libarchive-license.txt",
       "mode": "0644",
       "policy": "always",
@@ -662,34 +751,6 @@
       "policy": "always",
       "kind": "source",
       "input": "distribution/ThirdParty/notices/libsodium-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/nlohmann-json-license.mit",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/nlohmann-json-LICENSE.MIT"
-    },
-    {
-      "path": "docs/thirdparty/notices/zlib-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/zlib-LICENSE.txt"
-    },
-    {
-      "path": "docs/thirdparty/notices/zlib-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/ThirdParty/notices/zlib-PROVENANCE.md"
-    },
-    {
-      "path": "docs/thirdparty/third_party.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/THIRD_PARTY.txt"
     },
     {
       "path": "docs/thirdparty/notices/moebius-cp437-notice.txt",
@@ -713,65 +774,109 @@
       "input": "distribution/ThirdParty/notices/Moebius-UPSTREAM-README.md"
     },
     {
-      "path": "doors/sfxguess32/sfxguess32",
-      "mode": "0755",
-      "policy": "fresh",
-      "kind": "asset",
-      "input": "doors/sfxguess32/sfxguess32",
-      "bytes": 1811392,
-      "sha256": "c12bc0c7231642f5cff10661e16d37b2b239649f6cdab67ef3727b5b0592a099"
-    },
-    {
-      "path": "docs/doors/sfxguess32/sysop.txt",
+      "path": "docs/thirdparty/notices/mozilla-ca-license.txt",
       "mode": "0644",
       "policy": "always",
       "kind": "source",
-      "input": "distribution/linux/door-help/sfxguess32/sysop.txt"
+      "input": "distribution/ThirdParty/notices/Mozilla-CA-LICENSE.txt"
     },
     {
-      "path": "docs/doors/sfxguess32/file_id.diz",
+      "path": "docs/thirdparty/notices/mozilla-ca-provenance.md",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/sfxguess32/file_id.diz",
-      "bytes": 238,
-      "sha256": "22565874bad416fc2f888c02acaedb3829d6cb39598deb190cf50d3fe71cf314"
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/Mozilla-CA-PROVENANCE.md"
     },
     {
-      "path": "docs/doors/sfxguess32/third_party.txt",
+      "path": "docs/thirdparty/notices/nlohmann-json-license.mit",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/sfxguess32/third_party.txt",
-      "bytes": 57650,
-      "sha256": "810e144d71bb6e433392b690e50b5305813f3bfd778ed452813d676e258265a3"
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/nlohmann-json-LICENSE.MIT"
     },
     {
-      "path": "docs/doors/sfxguess32/license",
+      "path": "docs/thirdparty/notices/openssl-license.txt",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/sfxguess32/license",
-      "bytes": 1065,
-      "sha256": "d33f9c1e99b0923206b00c9c96126ec645272331de09aaa14038b428492e53ad"
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/OpenSSL-LICENSE.txt"
     },
     {
-      "path": "docs/doors/newswire-x-rss/license",
+      "path": "docs/thirdparty/notices/openssl-tls-provenance.md",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/license",
-      "bytes": 1065,
-      "sha256": "d33f9c1e99b0923206b00c9c96126ec645272331de09aaa14038b428492e53ad"
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/OpenSSL-TLS-PROVENANCE.md"
     },
     {
-      "path": "docs/doors/newswire-x-rss/qualification.txt",
+      "path": "docs/thirdparty/notices/scowl-license.txt",
       "mode": "0644",
       "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/qualification.txt",
-      "bytes": 306,
-      "sha256": "df4caa6c6ead6f69c6a55555d56cd3b74de147ab77c4031f26a1e7087d6fc853"
+      "kind": "source",
+      "input": "distribution/ThirdParty/SCOWL-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/seclists-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/SecLists-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/seclists-provenance.md",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/SecLists-PROVENANCE.md"
+    },
+    {
+      "path": "docs/thirdparty/notices/sfxexec-notice.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/SFXEXEC-NOTICE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/sqlite-license.md",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/SQLite-LICENSE.md"
+    },
+    {
+      "path": "docs/thirdparty/notices/unicode-casefolding-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/Unicode-CaseFolding-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/zlib-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/zlib-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/notices/zlib-provenance.md",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/notices/zlib-PROVENANCE.md"
+    },
+    {
+      "path": "docs/thirdparty/sfx-license.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/ThirdParty/SFX-LICENSE.txt"
+    },
+    {
+      "path": "docs/thirdparty/third_party.txt",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/THIRD_PARTY.txt"
     },
     {
       "path": "doors/newswire-x-rss/config/cacert.pem",
@@ -792,15 +897,6 @@
       "sha256": "762bdfffdfdce8f0b11e267f1c1bca05b8f98ded522c095d4ff8342dc61a5b2a"
     },
     {
-      "path": "docs/doors/newswire-x-rss/file_id.diz",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/file_id.diz",
-      "bytes": 280,
-      "sha256": "cecb130ba0f6361f810c322910998d6bd2cdc9dad9502c756a8e4d1ce035e771"
-    },
-    {
       "path": "doors/newswire-x-rss/newswire-x-rss",
       "mode": "0755",
       "policy": "fresh",
@@ -810,138 +906,63 @@
       "sha256": "f705448a00f70c4c622509e29a892c46dc4f3dd70527e4318a27b25cc56ca4f9"
     },
     {
-      "path": "docs/doors/newswire-x-rss/notices/dependencies.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/dependencies.txt",
-      "bytes": 702,
-      "sha256": "1d3118f20e5fc86825770730ff1b6e048189270b0050b61c463fe4bfd6c55dab"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/lexbor-notice.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/lexbor-notice.txt",
-      "bytes": 606,
-      "sha256": "b87f965fd2eba846a0a502d633dd7e7a680b93de5c514c404c948ccf1e5c9dc7"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/lexbor.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/lexbor.txt",
-      "bytes": 12261,
-      "sha256": "7321caa1f366dfbebf799b6c6c2604772dbb12ef10ed6a6b7cbb384b3401c4dd"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/linux-runtime.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/linux-runtime.txt",
-      "bytes": 57654,
-      "sha256": "37269efba3bccf99e0c1efa3b63555f4071fa5b99ff1b496e47f59c393b7add8"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/mbedtls.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/mbedtls.txt",
-      "bytes": 29852,
-      "sha256": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/mozilla-ca-license.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/mozilla-ca-license.txt",
-      "bytes": 16726,
-      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/mozilla-ca-provenance.md",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/mozilla-ca-provenance.md",
-      "bytes": 237,
-      "sha256": "fe58df74ec77618111b4e42b22eec6d0b42187df7f5634aa4d2c6a4fa4b712a4"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/curl.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/curl.txt",
-      "bytes": 1088,
-      "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/nlohmann-json.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/nlohmann-json.txt",
-      "bytes": 1075,
-      "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/pugixml.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/pugixml.txt",
-      "bytes": 1079,
-      "sha256": "0d0b3772af2fa45628a548a3b34583707ebcc68bb6f83ec48ca273aab4a510f1"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/notices/zlib.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "asset",
-      "input": "docs/doors/newswire-x-rss/notices/zlib.txt",
-      "bytes": 1002,
-      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
-    },
-    {
-      "path": "docs/doors/newswire-x-rss/sysop.txt",
-      "mode": "0644",
-      "policy": "always",
-      "kind": "source",
-      "input": "distribution/linux/door-help/newswire-x-rss/sysop.txt"
-    },
-    {
-      "path": "config/linux-layout.v1",
-      "mode": "0600",
+      "path": "doors/sfxguess32/sfxguess32",
+      "mode": "0755",
       "policy": "fresh",
-      "kind": "source",
-      "input": "distribution/linux/linux-layout.v1"
+      "kind": "asset",
+      "input": "doors/sfxguess32/sfxguess32",
+      "bytes": 1811392,
+      "sha256": "c12bc0c7231642f5cff10661e16d37b2b239649f6cdab67ef3727b5b0592a099"
     },
     {
-      "path": "config/ansi-speed.ini",
-      "mode": "0600",
-      "policy": "fresh",
+      "path": "prepare-sfx",
+      "mode": "0755",
+      "policy": "always",
       "kind": "source",
-      "input": "distribution/Config/ansi-speed.ini"
+      "input": "distribution/linux/Prepare-SFX"
     },
     {
-      "path": "config/jxl.ini",
-      "mode": "0600",
-      "policy": "fresh",
-      "kind": "source",
-      "input": "distribution/Config/jxl.ini"
-    },
-    {
-      "path": "docs/thirdparty/notices/cctz-license.txt",
+      "path": "readme.txt",
       "mode": "0644",
       "policy": "always",
       "kind": "source",
-      "input": "third_party/cctz/2.5/source/LICENSE"
+      "input": "distribution/linux/README.txt",
+      "transform": "ascii-crlf"
+    },
+    {
+      "path": "sfx-top",
+      "mode": "0755",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/SFX-Top-Launcher"
+    },
+    {
+      "path": "spitfire-x",
+      "mode": "0755",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/Spitfire-X"
+    },
+    {
+      "path": "web/app.css",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "src/apps/linux_web/app.css"
+    },
+    {
+      "path": "web/app.js",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "src/apps/linux_web/app.js"
+    },
+    {
+      "path": "web/index.html",
+      "mode": "0644",
+      "policy": "always",
+      "kind": "source",
+      "input": "src/apps/linux_web/index.html"
     }
   ]
 }

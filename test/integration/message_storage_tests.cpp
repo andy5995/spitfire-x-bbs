@@ -5,6 +5,7 @@
 #include "sqlite_sfx_baseline.hpp"
 #include "sqlite_statement.hpp"
 #include "sfx/application/message_compose.hpp"
+#include "sfx/application/ftn.hpp"
 #include "sfx/application/message_selection.hpp"
 #include "sfx/application/message_reader.hpp"
 #include "sfx/application/message_session.hpp"
@@ -47,11 +48,11 @@ void migration_faults(const std::filesystem::path& root,sfx::test::FakeStoragePa
         s.bootstrap_boundary_hook=[point](std::string_view at){return at==point?app::StorageStatus{app::StorageErrorCode::io,"injected migration fault"}:app::StorageStatus::success();};
         {db::SqliteStorage failed(s,policy);check(!failed.start(),"migration failure truthful");}
         {internal::SqliteConnection c(s.data_directory/"SFX.DB",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);check(internal::validate_sfx_shipping_database(c.get(),true),"recognized exact lineage after failure");check(c.scalar_int64("PRAGMA user_version","atomic migration")== (std::string_view(point)=="after-local-message-migration-commit"?8:7),"migration atomic");}
-        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);const auto retry_start=retry.start();if(!retry_start)std::cerr<<"retry startup: "<<retry_start.operation<<" code "<<static_cast<unsigned>(retry_start.code)<<'\n';check(static_cast<bool>(retry_start) && retry.health().schema_version==31,"retry idempotent to current shipping lineage");
+        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);const auto retry_start=retry.start();if(!retry_start)std::cerr<<"retry startup: "<<retry_start.operation<<" code "<<static_cast<unsigned>(retry_start.code)<<'\n';check(static_cast<bool>(retry_start) && retry.health().schema_version==sfx::test::shipping_schema_version,"retry idempotent to current shipping lineage");
         check(scalar(s.data_directory/"SFX.DB","SELECT account_id FROM sfx_system_sysop")==1 && scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_accounts")==3,"eligible retained bootstrap designated with all legacy accounts");
         check(static_cast<bool>(retry.shutdown()),"retry stopped");
         check(retry.validate_backup(legacy_backup).succeeded() && retry.restore_backup(legacy_backup).succeeded(),"verified completed v7 recovery restore");
-        check(retry.start().succeeded() && retry.health().schema_version==31,"restored legacy database migrates once on start");
+        check(retry.start().succeeded() && retry.health().schema_version==sfx::test::shipping_schema_version,"restored legacy database migrates once on start");
         check(scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_account_sessions")==3 && scalar(s.data_directory/"SFX.DB","SELECT account_id FROM sfx_system_sysop")==1,"legacy sessions and trusted assignment survive restore/re-migration");
         check(retry.shutdown().succeeded(),"recovered legacy fixture stopped");
     }
@@ -66,10 +67,10 @@ void administration_migration_faults(const std::filesystem::path& root,sfx::test
         s.bootstrap_boundary_hook=[point](std::string_view at){return at==point?app::StorageStatus{app::StorageErrorCode::io,"injected admin migration fault"}:app::StorageStatus::success();};
         {db::SqliteStorage failed(s,policy);check(!failed.start(),"admin upgrade failure truthful");}
         {internal::SqliteConnection c(s.data_directory/"SFX.DB",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);check(internal::validate_sfx_shipping_database(c.get(),true),"exact recognized schema after admin failure");check(c.scalar_int64("PRAGMA user_version","atomic admin migration")== (std::string_view(point)=="after-message-admin-migration-commit"?9:8),"admin ledger/schema publication atomic");}
-        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);check(retry.start().succeeded() && retry.health().schema_version==31,"admin upgrade retries exactly once");check(retry.shutdown().succeeded(),"admin upgraded fixture stopped");
+        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);check(retry.start().succeeded() && retry.health().schema_version==sfx::test::shipping_schema_version,"admin upgrade retries exactly once");check(retry.shutdown().succeeded(),"admin upgraded fixture stopped");
         check(retry.validate_backup(backup).succeeded() && retry.restore_backup(backup).succeeded(),"actual v8 recovery through production adapter");
-        check(retry.start().succeeded() && retry.health().schema_version==31,"restored v8 upgrades once");
-        check(scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_accounts")==3 && scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_schema_migrations")==31,"accounts and exact thirty-one migration ledger preserved");
+        check(retry.start().succeeded() && retry.health().schema_version==sfx::test::shipping_schema_version,"restored v8 upgrades once");
+        check(scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_accounts")==3 && scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_schema_migrations")==sfx::test::shipping_schema_version,"accounts and exact migration ledger preserved");
         check(retry.shutdown().succeeded(),"v8 recovery fixture stopped");
     }
 }
@@ -547,9 +548,9 @@ void group_migration_faults(const std::filesystem::path& root,sfx::test::FakeSto
         s.bootstrap_boundary_hook=[point](std::string_view at){return at==point?app::StorageStatus{app::StorageErrorCode::io,"group migration fault"}:app::StorageStatus::success();};
         {db::SqliteStorage failed(s,policy);check(!failed.start(),"group migration failure truthful");}
         {internal::SqliteConnection c(s.data_directory/"SFX.DB",SQLITE_OPEN_READONLY,std::chrono::milliseconds(100),false);check(internal::validate_sfx_shipping_database(c.get(),true),"group fault preserves exact recognized schema");check(c.scalar_int64("PRAGMA user_version","atomic group migration")== (std::string_view(point)=="after-message-group-migration-commit"?10:9),"group migration ledger atomic");}
-        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);check(retry.start().succeeded() && retry.health().schema_version==31 && retry.shutdown().succeeded(),"group migration retry once");
+        s.bootstrap_boundary_hook={};db::SqliteStorage retry(s,policy);check(retry.start().succeeded() && retry.health().schema_version==sfx::test::shipping_schema_version && retry.shutdown().succeeded(),"group migration retry once");
         check(retry.validate_backup(backup).succeeded() && retry.restore_backup(backup).succeeded() && retry.start().succeeded(),"actual v9 backup restore and remigration");
-        check(scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_accounts")==3 && scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_schema_migrations")==31,"group upgrade preserves accounts and thirty-one exact ledger entries");
+        check(scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_accounts")==3 && scalar(s.data_directory/"SFX.DB","SELECT count(*) FROM sfx_schema_migrations")==sfx::test::shipping_schema_version,"group upgrade preserves accounts and exact ledger entries");
         check(retry.shutdown().succeeded(),"group migration recovery stopped");
     }
 }
@@ -693,8 +694,161 @@ static void beta13_reader_workflows(const std::filesystem::path& root,sfx::test:
 
 #include "message_list_delete_checks.inc"
 
+void draft_and_tagline_checks(const std::filesystem::path& root,sfx::test::FakeStoragePathPolicy& policy){
+    const auto settings=options(root);
+    const auto file=root/"SFX.DB";
+    db::SqliteStorage store(settings,policy);
+    check(store.start().succeeded() && store.shutdown().succeeded(),"initialize draft fixture");
+    seed(file);
+    check(store.start().succeeded(),"start populated draft fixture");
+    const app::MessageActor alice{id(2),2,1,1},bob{id(3),3,1,1};
+    const app::MessageConfigurationActor owner{true,{}};
+    auto configuration=*store.ftn_configuration(owner).value;
+    app::FtnNetwork network;
+    network.code="TEST";network.name="Draft Test Network";network.address="2:100/1@test";network.enabled=true;
+    configuration.networks.push_back(network);
+    app::FtnLink link;
+    link.network=network.code;link.code="PEER";link.name="Fixture Peer";
+    link.address="2:100/2@test";link.host="127.0.0.1";link.enabled=true;
+    configuration.links.push_back(link);
+    check(bool(store.change_ftn_configuration(owner,id(700).bytes,configuration)),"configure isolated NetMail target");
+    app::MessageTarget remote;
+    remote.kind=app::MessageKind::private_ftn;
+    remote.remote=app::MessageRemoteTarget{network.code,network.address,link.address,"Remote Person"};
+    const app::MessageTarget local{app::MessageKind::private_local,{},3,{}};
+    const app::MessageTarget public_post{app::MessageKind::public_echo,{2},{},{}};
+    const app::SavedMessageDraft draft{id(701),local,{},"Bob","Local draft","Saved message body"};
+    check(store.save_draft(alice,draft,{}).succeeded(),"save to an empty draft slot");
+    check(!store.save_draft(alice,draft,{}).succeeded(),"disconnect save cannot replace the occupied slot");
+    check(store.saved_draft(bob) && !*store.saved_draft(bob).value,"draft is private to its caller");
+    auto rejected=request(store,alice,local,702);
+    rejected.saved_draft_token=draft.token;
+    ++rejected.context.maximum_lines;
+    check(!store.commit_message(rejected) && store.saved_draft(alice).value->value().token==draft.token,"failed send retains the saved token");
+    unsigned next=710;
+    const auto send=[&](const app::MessageTarget& target,std::string_view to,const app::SavedMessageDraft* saved){
+        sfx::test::DeterministicInteractiveByteStreamFake stream;
+        stream.script_non_secret_text(saved?"/S\r\nY\r\nY\r\n2\r\n":"Tagline test\r\nMessage body\r\n/S\r\nY\r\nY\r\n2\r\n");
+        app::StreamCallerTerminal terminal(stream);
+        app::MessageComposePorts ports{store,terminal,[&]{return std::optional{alice};},[&]{return id(next++);},
+            []{return app::MessageEditorDimensions{false,80,24};},[&]{return terminal.read_editor_byte();},[](std::string_view){return true;}};
+        ports.editor_asset=[](std::string_view name,std::size_t){return name=="taglines.txt"?"First choice.\nSecond choice.\n":std::string{};};
+        const auto result=saved?app::reopen_message_draft(ports,*saved,"Alice"):
+            app::compose_local_message(ports,target,std::string(to),"Alice");
+        check(result==app::MessageComposeOutcome::saved,"send through normal message compose and tagline picker");
+    };
+    send(local,"Bob",&draft);
+    check(store.saved_draft(alice) && !*store.saved_draft(alice).value,"commit clears the corresponding draft");
+    send(public_post,"All Callers",nullptr);
+    send(remote,"Remote Person",nullptr);
+    for(const auto* sql:{
+        "SELECT count(*) FROM sfx_local_messages WHERE kind=0 AND instr(CAST(body AS TEXT),char(10)||char(10)||'... Second choice.')>0",
+        "SELECT count(*) FROM sfx_local_messages WHERE kind=1 AND instr(CAST(body AS TEXT),char(10)||char(10)||'... Second choice.')>0",
+        "SELECT count(*) FROM sfx_local_messages WHERE kind=2 AND instr(CAST(body AS TEXT),char(10)||char(10)||'... Second choice.')>0"})
+        check(scalar(file,sql)==1,"one blank line and the picked tagline stored on each message kind");
+    check(scalar(file,"SELECT count(*) FROM sfx_ftn_message_intents")==1,"NetMail queues one outbound intent");
+
+    constexpr std::string_view selected_look_labels[]={"[1] SFX Default *","[2] IceEdit-style *","[3] Mystic-style *"};
+    for(unsigned controls:{5U,6U}){
+        for(unsigned look:{1U,2U,3U}){
+            sfx::test::DeterministicInteractiveByteStreamFake settings_stream;
+            settings_stream.script_non_secret_text(std::string{static_cast<char>('0'+controls),static_cast<char>('0'+look),'Q'});
+            app::StreamCallerTerminal settings_terminal(settings_stream);
+            std::string settings_screen;
+            app::MessageComposePorts settings_ports{store,settings_terminal,[&]{return std::optional{bob};},
+                [&]{return id(next++);},[]{return app::MessageEditorDimensions{false,80,25};},{},
+                [&](std::string_view bytes){settings_screen=std::string(bytes);return true;}};
+            settings_ports.editor_asset=[](std::string_view,std::size_t){return std::string{};};
+            const auto result=app::run_editor_settings(settings_ports);
+            const auto saved_look=store.editor_preferences(bob);
+            check(result && result->empty() && saved_look && saved_look.value &&
+                  saved_look.value->look==static_cast<app::MessageEditorLook>(look-1) &&
+                  saved_look.value->controls==app::MessageEditorControls::sfx,
+                  "choosing any Look from Nano or Vi saves the Look and switches to SFX controls");
+            check(settings_screen.find(selected_look_labels[look-1])!=settings_screen.npos &&
+                  settings_screen.find("[4] SFX Default *")!=settings_screen.npos,
+                  "the chosen Look and SFX controls both show an asterisk immediately");
+        }
+    }
+
+    const auto sysop=store.system_sysop_target(alice);
+    check(sysop && sysop.value && store.set_editor_preference(alice,6),"enable Vi-style for a sysop comment");
+    {
+        sfx::test::DeterministicInteractiveByteStreamFake line_stream;
+        line_stream.script_non_secret_text("ASCII numbered edits\r\none\r\nremoved\r\n/I2\r\nmiddle\r\n/D3\r\n/E1\r\nfirst\r\n"
+            "appples\r\n/SPELL\r\nR\r\n/DRAFT\r\n/A\r\nY\r\n");
+        app::StreamCallerTerminal line_terminal(line_stream);
+        app::MessageComposePorts line_ports{store,line_terminal,[&]{return std::optional{alice};},[&]{return id(next++);},
+            []{return app::MessageEditorDimensions{false,80,24};},[&]{return line_terminal.read_editor_byte();},[](std::string_view){return true;}};
+        line_ports.editor_asset=[](std::string_view name,std::size_t){
+            return name=="spelling-us.txt"?"one\nremoved\nfirst\nmiddle\napples\n":std::string{};
+        };
+        check(app::compose_local_message(line_ports,local,"Bob","Alice")==app::MessageComposeOutcome::cancelled,
+              "ASCII fallback with Vi saved leaves its saved draft after Abort");
+        const auto edited=store.saved_draft(alice);
+        check(edited && edited.value && *edited.value && (*edited.value)->body=="first\nmiddle\napples\n",
+              "ASCII numbered inserts, deletions and replacements survive further typing, spelling and Save Draft with Vi saved");
+        check(store.delete_draft(alice,(*edited.value)->token).succeeded(),"remove the checked draft before the next scenario");
+    }
+    sfx::test::DeterministicInteractiveByteStreamFake stream;
+    stream.script_non_secret_text("Comment help\r\n");
+    app::StreamCallerTerminal terminal(stream);
+    const std::vector<int> keys{'i','a',27,'O','P',-1,-1,27,'[','6','~',27,'[','5','~','\r','b',27,'O','P',-1,27,-1,'c'};
+    std::size_t key_index{};
+    std::string screen;
+    app::MessageComposePorts ports{store,terminal,[&]{return std::optional{alice};},[&]{return id(next++);},
+        []{return app::MessageEditorDimensions{true,80,12};},[&]{
+            if(key_index==keys.size())return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::disconnected,{}};
+            const auto key=keys[key_index++];
+            if(key<0)return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::timed_out,{}};
+            return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::completed,static_cast<unsigned char>(key)};
+        },[&](std::string_view bytes){screen+=bytes;return true;}};
+    ports.editor_asset=[](std::string_view,std::size_t){return std::string{};};
+    app::compose_local_message(ports,*sysop.value,"Sysop","Alice");
+    const auto saved=store.saved_draft(alice);
+    check(key_index==keys.size() && saved && saved.value && *saved.value && (*saved.value)->body=="abc",
+          "Vi Help survives input polls and Enter and Escape return to the same Insert draft");
+    check(screen.find("\x1b[1;30;40m[\x1b[1;37;40m:w / :wq / :send")!=screen.npos &&
+          screen.find("\x1b[0;37;40mOpen Send")!=screen.npos && screen.find("Return to message")!=screen.npos,
+          "Vi Help pages on a short terminal and distinguishes commands, actions, and return keys");
+
+    sfx::test::DeterministicInteractiveByteStreamFake mystic_stream;
+    mystic_stream.script_non_secret_text("Mystic actions\r\n");
+    app::StreamCallerTerminal mystic_terminal(mystic_stream);
+    const std::vector<int> mystic_keys{'a',27,-1,'\r','b',27,-1,27,'[','B',27,-1,'c',27,-1,'d'};
+    std::size_t mystic_key_index{};
+    std::vector<std::string> mystic_frames;
+    app::MessageComposePorts mystic_ports{store,mystic_terminal,[&]{return std::optional{bob};},[&]{return id(next++);},
+        []{return app::MessageEditorDimensions{true,80,25};},[&]{
+            if(mystic_key_index==mystic_keys.size())return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::disconnected,{}};
+            const auto key=mystic_keys[mystic_key_index++];
+            if(key<0)return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::timed_out,{}};
+            return app::StreamCallerTerminal::EditorByteResult{app::TerminalOutcome::completed,static_cast<unsigned char>(key)};
+        },[&](std::string_view bytes){mystic_frames.emplace_back(bytes);return true;}};
+    mystic_ports.editor_asset=[](std::string_view,std::size_t){return std::string{};};
+    const app::MessageTarget to_alice{app::MessageKind::private_local,{},2,{}};
+    app::compose_local_message(mystic_ports,to_alice,"Alice","Bob");
+    const auto saved_mystic=store.saved_draft(bob);
+    check(mystic_key_index==mystic_keys.size() && saved_mystic && saved_mystic.value && *saved_mystic.value &&
+          (*saved_mystic.value)->body=="abc\n" && (*saved_mystic.value)->subject=="Mystic actions",
+          "Mystic Enter and Escape resume editing and the Draft action saves plain text");
+    check(std::any_of(mystic_frames.begin(),mystic_frames.end(),[](const std::string& frame){
+        return frame.find("\x1b[1;36;44m SFX Editor Actions")!=frame.npos &&
+               frame.find("\x1b[1;37;44m  E")!=frame.npos && frame.find("Continue Editing")!=frame.npos;
+    }),"Mystic opens a blue action popup on Continue Editing");
+    check(std::any_of(mystic_frames.begin(),mystic_frames.end(),[](const std::string& frame){
+        return frame.find("\x1b[1;37;44m  S")!=frame.npos && frame.find("\x1b[2J")==frame.npos;
+    }),"moving the Mystic selection updates the popup without clearing the editor");
+    check(store.shutdown().succeeded(),"close draft fixture");
+}
+
 int main(int argc,char** argv){try{
     check(argc==2 || argc==3,"new fixture parent and optional real Setup backup required");auto root=std::filesystem::absolute(argv[1])/std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());sfx::test::FakeStoragePathPolicy policy;
+    if(argc==3 && std::string_view(argv[2])=="--draft-taglines"){
+        draft_and_tagline_checks(root/"draft-taglines",policy);
+        std::cout<<"PASS "<<checks<<" draft and tagline checks\n";
+        return 0;
+    }
     if(argc==3 && std::string_view(argv[2])=="--beta13-reader"){
         beta13_reader_workflows(root/"beta13-reader",policy);
         std::cout<<"PASS "<<checks<<" beta.13 SQLite message query and caller workflow checks\n";
@@ -722,7 +876,7 @@ int main(int argc,char** argv){try{
         const auto backup=std::filesystem::absolute(argv[2]);auto settings=options(root/"restore-real-setup-backup");db::SqliteStorage restored(settings,policy);
         check(restored.start().succeeded() && restored.shutdown().succeeded(),"fresh isolated real-backup recovery target");
         check(restored.validate_backup(backup).succeeded() && restored.restore_backup(backup).succeeded(),"real shipping Setup whole-DB backup verifies and restores through production adapter");
-        check(restored.start().succeeded() && restored.health().schema_version==31,"real restored shipping database opens with exact lineage");
+        check(restored.start().succeeded() && restored.health().schema_version==sfx::test::shipping_schema_version,"real restored shipping database opens with exact lineage");
         const auto file=settings.data_directory/"SFX.DB";
         check(scalar(file,"SELECT count(*) FROM sfx_local_messages")==scalar(backup,"SELECT count(*) FROM sfx_local_messages") && scalar(file,"SELECT count(*) FROM sfx_message_commit_receipts")==scalar(backup,"SELECT count(*) FROM sfx_message_commit_receipts"),"real backup message and receipt counts round-trip");
         check(scalar(file,"SELECT account_id FROM sfx_system_sysop")==1 && scalar(file,"SELECT count(*) FROM sfx_accounts")==5,"real backup trusted assignment and unrelated accounts retained");
@@ -746,7 +900,7 @@ int main(int argc,char** argv){try{
     source_migration_checks(root/"source-migration",policy);source_storage_checks(root/"source-storage",policy);source_fault_checks(root/"source-fault",policy);
     source_authority_checks(root/"source-authority",policy);
     source_compose_checks(root/"source-compose",policy);
-    auto start=store.start();if(!start)std::cerr<<start.operation<<'\n';check(static_cast<bool>(start) && store.health().schema_version==31,"fresh current schema starts");check(static_cast<bool>(store.shutdown()),"stop for fixture actors");
+    auto start=store.start();if(!start)std::cerr<<start.operation<<'\n';check(static_cast<bool>(start) && store.health().schema_version==sfx::test::shipping_schema_version,"fresh current schema starts");check(static_cast<bool>(store.shutdown()),"stop for fixture actors");
     const auto file=s.data_directory/"SFX.DB";seed(file);check(static_cast<bool>(store.start()),"fixture restart");
     app::MessageActor sysop{id(1),1,1,1},alice{id(2),2,1,1},bob{id(3),3,1,1};
     check(scalar(file,"SELECT account_id FROM sfx_system_sysop")==1,"trusted first-run designation");check(store.message_groups(alice).value->size()==1,"Local visible");check(store.local_echoes(alice,{1}).value->size()==2,"starter echoes visible");

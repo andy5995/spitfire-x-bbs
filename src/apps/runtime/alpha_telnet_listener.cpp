@@ -1573,6 +1573,16 @@ public:
                 return true;
             };
             compose.real_name_editable=!configuration_snapshot->real_names_required();
+            compose.editor_asset=[&](std::string_view leaf,std::size_t maximum){
+                const auto reader=open_native_display_reader(igs_display_root());
+                if(!reader)return std::string{};
+                const auto file=reader->read_asset(leaf,maximum);
+                if(file.code!=TrustedDisplayAssetReadCode::available)return std::string{};
+                return std::string(file.bytes.begin(),file.bytes.end());
+            };
+            compose.time_left=[&]{
+                return remaining_calling_seconds?std::to_string(std::max<std::int64_t>(0,*remaining_calling_seconds)/60)+"m":std::string("Unlimited");
+            };
             StreamCallerTerminal::BinaryInputPrefix binary_prefix;
             std::uint64_t binary_start{},binary_last_inbound{};bool file_binary_owned{},qwk_binary_owned{};
             DecodedMessageReceiveChannel receive_channel;

@@ -300,6 +300,7 @@ bool exact_sequence(sqlite3* database) {
 #include "sqlite_ftn_recovery_schema.inc"
 #include "sqlite_door_bulletin_schema.inc"
 #include "sqlite_message_list_delete_schema.inc"
+#include "sqlite_editor_schema.inc"
 
 }  // namespace
 
@@ -427,6 +428,12 @@ const SqliteMigration& sfx_door_bulletin_migration(){
     static const SqliteMigration migration{30,"door_bulletins",stored_definition_sha256(door_bulletin_migration_sql),door_bulletin_migration_sql};return migration;
 }
 
+const SqliteMigration& sfx_editor_migration() {
+    static const SqliteMigration migration{32, "fullscreen_editor",
+        stored_definition_sha256(editor_migration_sql), editor_migration_sql};
+    return migration;
+}
+
 const SqliteMigration& sfx_message_list_delete_migration() {
     static const SqliteMigration migration{31,"message_list_deletion",
         stored_definition_sha256(message_list_delete_migration_sql),message_list_delete_migration_sql};
@@ -439,14 +446,14 @@ bool validate_sfx_shipping_database(sqlite3* database, const bool full_integrity
         if (!database || !read_int64(database, "PRAGMA user_version", &version)) return false;
         if (version == 1) return validate_sfx_baseline_database(database, full_integrity);
         std::string integrity;
-        if ((version < 2 || version > 31) || !read_int64(database, "PRAGMA application_id", &application_id) ||
+        if ((version < 2 || version > 32) || !read_int64(database, "PRAGMA application_id", &application_id) ||
             application_id != sfx_baseline_application_id ||
             !read_int64(database, "SELECT count(*) FROM pragma_foreign_key_check", &foreign_keys) ||
             foreign_keys || !exact_sequence(database) ||
             (full_integrity && (!read_text(database, "PRAGMA integrity_check", &integrity) || integrity != "ok"))) return false;
         std::vector<SfxBaselineSchemaObject> actual;
         if (!collect_schema_manifest(database, &actual)) return false;
-        if (version >= 8) for (const auto& required : version>=31?message_list_delete_manifest():version>=30?door_bulletin_manifest():version>=29?ftn_recovery_manifest():version>=28?ftn_external_manifest():version>=27?message_location_manifest():version>=26?ftn_subject_manifest():version>=25?ftn_wire_body_manifest():version>=24?file_group_deletion_manifest():version>=23?optional_subject_manifest():version>=22?ftn_mail_manifest():version>=21?ftn_manifest():version>=20?private_chat_manifest():version>=19?chat_manifest():version>=18?door_program_manifest():version>=17?door_security_manifest():version>=16?door_manifest():version>=15?file_manifest():version>=14?qwk_manifest():version>=13?message_maintenance_manifest():version>=12?message_source_manifest():version>=11?message_delete_manifest():version>=10?message_group_manifest():version>=9?message_admin_manifest():local_message_manifest()) {
+        if (version >= 8) for (const auto& required : version>=32?editor_manifest():version>=31?message_list_delete_manifest():version>=30?door_bulletin_manifest():version>=29?ftn_recovery_manifest():version>=28?ftn_external_manifest():version>=27?message_location_manifest():version>=26?ftn_subject_manifest():version>=25?ftn_wire_body_manifest():version>=24?file_group_deletion_manifest():version>=23?optional_subject_manifest():version>=22?ftn_mail_manifest():version>=21?ftn_manifest():version>=20?private_chat_manifest():version>=19?chat_manifest():version>=18?door_program_manifest():version>=17?door_security_manifest():version>=16?door_manifest():version>=15?file_manifest():version>=14?qwk_manifest():version>=13?message_maintenance_manifest():version>=12?message_source_manifest():version>=11?message_delete_manifest():version>=10?message_group_manifest():version>=9?message_admin_manifest():local_message_manifest()) {
             const auto found = std::find_if(actual.begin(), actual.end(), [&](const auto& object) {
                 return object_key(object) == object_key(required);
             });
@@ -557,6 +564,7 @@ bool validate_sfx_shipping_database(sqlite3* database, const bool full_integrity
         if(version>=29)lineage.push_back(&sfx_ftn_recovery_migration());
         if(version>=30)lineage.push_back(&sfx_door_bulletin_migration());
         if(version>=31)lineage.push_back(&sfx_message_list_delete_migration());
+        if(version>=32)lineage.push_back(&sfx_editor_migration());
         for (const auto* expected : lineage) {
             if (sqlite3_step(raw) != SQLITE_ROW || sqlite3_column_int(raw, 0) != expected->version ||
                 !sqlite3_column_text(raw, 1) || !sqlite3_column_text(raw, 2) ||
@@ -699,7 +707,7 @@ namespace sfx::adapters::storage {
 
 std::vector<SqliteMigration> sfx_storage_migrations() {
     return {internal::sfx_initial_baseline_migration(), internal::sfx_caller_journal_migration(),
-        internal::sfx_menu_preferences_migration(),internal::sfx_caller_utilities_migration(),internal::sfx_classic_information_migration(),internal::sfx_classic_delete_migration(),internal::sfx_other_board_text_migration(),internal::sfx_local_message_migration(),internal::sfx_message_admin_migration(),internal::sfx_message_group_migration(),internal::sfx_message_delete_migration(),internal::sfx_message_source_migration(),internal::sfx_message_maintenance_migration(),internal::sfx_qwk_migration(),internal::sfx_file_migration(),internal::sfx_door_migration(),internal::sfx_door_security_migration(),internal::sfx_door_program_migration(),internal::sfx_chat_migration(),internal::sfx_private_chat_migration(),internal::sfx_ftn_migration(),internal::sfx_ftn_mail_migration(),internal::sfx_optional_subject_migration(),internal::sfx_file_group_deletion_migration(),internal::sfx_ftn_wire_body_migration(),internal::sfx_ftn_subject_migration(),internal::sfx_message_location_migration(),internal::sfx_ftn_external_migration(),internal::sfx_ftn_recovery_migration(),internal::sfx_door_bulletin_migration(),internal::sfx_message_list_delete_migration()};
+        internal::sfx_menu_preferences_migration(),internal::sfx_caller_utilities_migration(),internal::sfx_classic_information_migration(),internal::sfx_classic_delete_migration(),internal::sfx_other_board_text_migration(),internal::sfx_local_message_migration(),internal::sfx_message_admin_migration(),internal::sfx_message_group_migration(),internal::sfx_message_delete_migration(),internal::sfx_message_source_migration(),internal::sfx_message_maintenance_migration(),internal::sfx_qwk_migration(),internal::sfx_file_migration(),internal::sfx_door_migration(),internal::sfx_door_security_migration(),internal::sfx_door_program_migration(),internal::sfx_chat_migration(),internal::sfx_private_chat_migration(),internal::sfx_ftn_migration(),internal::sfx_ftn_mail_migration(),internal::sfx_optional_subject_migration(),internal::sfx_file_group_deletion_migration(),internal::sfx_ftn_wire_body_migration(),internal::sfx_ftn_subject_migration(),internal::sfx_message_location_migration(),internal::sfx_ftn_external_migration(),internal::sfx_ftn_recovery_migration(),internal::sfx_door_bulletin_migration(),internal::sfx_message_list_delete_migration(),internal::sfx_editor_migration()};
 }
 
 }  // namespace sfx::adapters::storage

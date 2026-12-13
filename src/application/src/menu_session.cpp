@@ -234,13 +234,15 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                     (ansi?menu_text_sgr(state->input_color):std::string{}));
             }
             if(transfer_picker) {
-                std::vector<MenuTextRow> rows{{MenuTextRole::heading,"DEFAULT TRANSFER PROTOCOL"},
+                std::vector<MenuTextRow> rows{{MenuTextRole::heading,">>>> DEFAULT TRANSFER PROTOCOL <<<<"},
                     {MenuTextRole::heading,{}},
                     {MenuTextRole::feedback,"Saved default for File transfers."},
                     {MenuTextRole::feedback,"Current: "+std::string(transfer_names[static_cast<std::size_t>(shown_transfer->preference)])},
                     {MenuTextRole::feedback,{}}};
-                for(std::size_t index=0;index<transfer_names.size();++index)
-                    rows.push_back({MenuTextRole::feedback,std::to_string(index+1)+". "+std::string(transfer_names[index])});
+                for(std::size_t index=0;index<transfer_names.size();++index){
+                    if(index==4)rows.push_back({MenuTextRole::feedback,{}});
+                    rows.push_back({MenuTextRole::command,"["+std::to_string(index+1)+"] "+std::string(transfer_names[index])});
+                }
                 if(!event.empty()) rows.push_back({MenuTextRole::feedback,event});
                 if(ports.notifications){const auto notices=ports.notifications();rows.insert(rows.end(),notices.begin(),notices.end());}
                 rows.push_back({MenuTextRole::feedback,{}});
@@ -549,7 +551,8 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             case MenuAction::caller_profile: case MenuAction::caller_directory: case MenuAction::locate_caller:
             case MenuAction::message_change: case MenuAction::message_read: case MenuAction::message_browse:
             case MenuAction::message_addressed: case MenuAction::message_enter: case MenuAction::message_personal:
-            case MenuAction::message_settings: case MenuAction::message_search: case MenuAction::comment_sysop:
+            case MenuAction::message_settings: case MenuAction::message_search: case MenuAction::message_draft:
+            case MenuAction::editor_settings: case MenuAction::comment_sysop:
             case MenuAction::qwk_download: case MenuAction::qwk_upload:
             case MenuAction::qwk_settings: case MenuAction::qwk_pointers:
             case MenuAction::other_boards: case MenuAction::system_information:

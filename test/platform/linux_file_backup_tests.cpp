@@ -1,7 +1,9 @@
 #include "sfx/platform/linux/file_backup.hpp"
 #include "sfx/platform/linux/portable_file_bindings.hpp"
 #include <fstream>
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -55,6 +57,20 @@ int main(int argc,char** argv){try{
     const auto external=root.parent_path()/"custom-backups";auto custom=native::open_backup_collection(root,bindings,arc::BackupKind::manual,external.string());
     check(custom.directory==external,"custom absolute private destination honored");
     const auto first=point(root,bindings,custom,config,1);
+#if defined(__FreeBSD__)
+    {
+        auto pinned=custom.custody->read_backup(first.filename().string());
+        const auto original_payload=pinned.identity();
+        const auto revision=pinned.backup_read_revision();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        check(chmod(first.c_str(),0600)==0,"refresh owned backup change time without altering contents");
+        check(pinned.identity().sha256==original_payload.sha256,"same bytes survive a change-time-only update");
+        check(revision!=pinned.backup_read_revision(),"archive inspection can detect a change-time update");
+        check(chmod(first.c_str(),0400)==0,"change owned backup permissions");
+        check(refused([&]{(void)pinned.identity();}),"backup read still refuses a permission change");
+    }
+    check(chmod(first.c_str(),0600)==0,"restore fixture permissions");
+#endif
     {
         auto members=native::verified_backup_members(root,bindings,custom,arc::BackupKind::manual);
         check(members.size()==1&&members[0].contents.files.size()==2,"owned backup verifies full file content index");

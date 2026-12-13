@@ -39,3 +39,8 @@ QWK packet executable addition, November 8 2026:
    private job names, no-follow/exclusive files and fsync replace Win32 APIs.
  - Include this additional source and CMake target in corresponding source.
    Packet validation, durable import and delivery progress belong to Runtime.
+
+General-file ZMODEM offer accounting, December 13 2026:
+ - Exact repeats of the active ZFILE header and metadata before the first data
+   header retain one logical offer in the receipt. The raw frame limit and
+   existing receive deadlines still bound retry traffic.

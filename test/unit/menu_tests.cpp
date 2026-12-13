@@ -17,9 +17,9 @@ int main() {
     try {
         const app::MenuAccess ordinary{10,false,5}, sysop{999,true,5};
         constexpr std::array<std::string_view,12> expected{{
-            "MFDCBVWNL#PS?YOIG/", "LCRBSEYATFW?QG/", "CLNFTRVDBUSW?MQG/",
+            "MFDCBVWNL#PS?YOIG/", "LCRBSEYADTFW?QG/", "CLNFTRVDBUSW?MQG/",
             "XQG/", "NLQ", "NPQ",
-            "ELWT?QG/", "PGFHSCNLE?Q", "Q", "Q", "AUDLRCQ?", "DUPQSA?G/"
+            "ELWT?QG/", "PGFHSCWNLE?Q", "Q", "Q", "AUDLRCQ?", "DUPQSA?G/"
         }};
         for(unsigned number=0;number<expected.size();++number) {
             const auto id=static_cast<Id>(number<3?number:number+2);

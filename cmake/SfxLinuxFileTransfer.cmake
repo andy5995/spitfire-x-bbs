@@ -67,3 +67,18 @@ target_compile_options(SFXQWKTransfer PRIVATE -Werror=implicit-function-declarat
     -Werror=return-type -ffunction-sections -fdata-sections)
 target_link_options(SFXQWKTransfer PRIVATE -Wl,--gc-sections)
 target_link_libraries(SFXQWKTransfer PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
+
+# Pin the linked helper in each runtime build so package rebuilds preserve
+# verification without requiring a fixed binary from a specific compiler.
+function(sfx_bind_transfer_helper target helper header hash_macro)
+    set(hash_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/transfer-helpers")
+    set(hash_file "${hash_dir}/${header}")
+    set(hash_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SfxWriteFileHelperHash.cmake")
+    add_custom_command(OUTPUT "${hash_file}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${hash_dir}"
+        COMMAND "${CMAKE_COMMAND}" "-DHELPER=$<TARGET_FILE:${helper}>"
+            "-DOUT=${hash_file}" "-DHASH_MACRO=${hash_macro}" -P "${hash_script}"
+        DEPENDS ${helper} "${hash_script}" VERBATIM)
+    target_sources(${target} PRIVATE "${hash_file}")
+    target_include_directories(${target} PRIVATE "${hash_dir}")
+endfunction()

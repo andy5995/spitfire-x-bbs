@@ -44,12 +44,16 @@ application::TrustedDisplayAssetReadResult LinuxTrustedDisplayAssetReader::read_
     const auto extension=logical.substr(std::min(dot,logical.size()));
     const bool apc=dot<=12U && (extension==".JXL" || extension==".PNG") &&
         application::valid_igs_display_name(std::string(logical.substr(0,dot))+".IG");
-    const auto limit=!apc?application::bulletin_image_source_limit(logical):
+    const bool spelling=logical=="spelling-us.txt";
+    const bool taglines=logical=="taglines.txt";
+    const auto limit=spelling?2U*1024U*1024U:taglines?96U*1024U:
+        !apc?application::bulletin_image_source_limit(logical):
         extension==".PNG"?application::maximum_apc_png_bytes:application::maximum_jxl_source_bytes;
     if ((!apc && !application::valid_trusted_display_filename(logical) &&
         !application::valid_igs_display_name(logical) && !application::is_bulletin_image_name(logical) &&
         !application::is_jxl_display_name(logical) && logical!="bg-prelog.ans" &&
-        logical!="chat-emote.txt" && logical!="thoughts.bbs" && logical!="graphics-help.txt") ||
+        logical!="chat-emote.txt" && logical!="thoughts.bbs" && logical!="graphics-help.txt" &&
+        !spelling && !taglines) ||
         maximum==0 || maximum>limit)return {Code::invalid,{},{},{},{}};
     try{
         auto current=open_owned_directory(root_,false);

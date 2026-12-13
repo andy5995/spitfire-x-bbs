@@ -283,6 +283,7 @@ typedef struct {
 	BOOL sfx_files;
 	uint64_t sfx_file_cap;
 	unsigned sfx_offer_limit;
+	unsigned sfx_offer_frames;
 	unsigned (*sfx_file_offer)(void*,const char*,uint64_t);
 	BOOL (*sfx_write_allowed)(void*,FILE*,unsigned);
 
@@ -391,6 +392,5 @@ BOOL        zmodem_send_file(zmodem_t*, char* name, FILE* fp, BOOL request_init,
 int         zmodem_recv_files(zmodem_t* zm, const char* download_dir, uint64_t* bytes_received);
 int         zmodem_recv_init(zmodem_t* zm);
 unsigned    zmodem_recv_file_data(zmodem_t*, FILE*, int64_t offset);
-int         zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type);
 int         zmodem_recv_header_and_check(zmodem_t* zm);
 #endif

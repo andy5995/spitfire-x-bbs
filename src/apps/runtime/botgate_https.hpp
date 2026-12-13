@@ -24,6 +24,7 @@ struct RequestLimits {
 };
 // Runtime passes only feed_url. URL/CA overrides are not configurable or IPC
 // inputs; the diagnostic harness uses them for local certificate fixtures.
+// The call is synchronous. On FreeBSD progress runs on its download thread.
 Result get(const char* url,const std::atomic<bool>& stop,
     const std::function<void(std::uint64_t)>& progress,
     const std::string* fixture_ca=nullptr,RequestLimits limits={});

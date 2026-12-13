@@ -506,6 +506,17 @@ public:
             }return true;
         };
         compose.real_name_editable=!std::atomic_load(&caller_config)->real_names_required();
+        compose.editor_asset=[&](std::string_view leaf,std::size_t maximum){
+            if(const auto reader=open_native_display_reader(root/"display")){
+                const auto file=reader->read_asset(leaf,maximum);
+                if(file.code==app::TrustedDisplayAssetReadCode::available)return file.bytes;
+            }
+            return std::string{};
+        };
+        compose.time_left=[&]{
+            const auto seconds=app::event_limited_calling_seconds(caller.remaining,event_cutoff_utc.load(),clock.unix_seconds());
+            return seconds?std::to_string(std::max<std::int64_t>(0,*seconds)/60)+"m":std::string("Unlimited");
+        };
         const auto initial_actor=message_actor();if(!initial_actor)return false;
         const auto initial_counts=database().message_caller_statistics(*initial_actor,{});
         if(!initial_counts||!initial_counts.value)return false;

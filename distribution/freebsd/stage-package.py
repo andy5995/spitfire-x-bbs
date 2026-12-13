@@ -85,8 +85,8 @@ def stage(project, build, starters, starter_source, asset_tar, output, revision,
             payload[f"bin/tools/{name}"] = (native_executable(dos / name), "always", "0700")
         payload["docs/thirdparty/libdosbox/copying"] = ((dos / "COPYING").read_bytes(), "always", "0600")
     for name, directory, digest_header in (
-        ("sfxfiletransfer", "freebsd-file-transfer", "sfx_file_helper_hash.hpp"),
-        ("sfxqwktransfer", "freebsd-qwk-transfer", "sfx_qwk_helper_hash.hpp"),
+        ("sfxfiletransfer", "transfer-helpers", "sfx_file_helper_hash.hpp"),
+        ("sfxqwktransfer", "transfer-helpers", "sfx_qwk_helper_hash.hpp"),
     ):
         binary = native_executable(build / name)
         header = (build / "generated" / directory / digest_header).read_text()

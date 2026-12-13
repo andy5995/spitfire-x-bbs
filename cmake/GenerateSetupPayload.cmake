@@ -118,11 +118,11 @@ endif()
 # protected program receipt. Verify source hashes before embedding each asset.
 file(READ "${STOCK_MENU_ROOT}/stock-menu-manifest.json" MENU_MANIFEST)
 string(JSON MENU_COUNT LENGTH "${MENU_MANIFEST}" files)
-if(NOT MENU_COUNT EQUAL 28)
-    message(FATAL_ERROR "Stock manifest must contain twenty-eight current display assets")
+if(NOT MENU_COUNT EQUAL 30)
+    message(FATAL_ERROR "Stock manifest must contain thirty current display assets")
 endif()
 file(WRITE "${OUTPUT_DIRECTORY}/stock_menu_payload.inc"
-    "struct StockMenuAsset { int resource_id; const wchar_t* filename; const char* sha256; };\nconstexpr std::array<StockMenuAsset,28> stock_menu_assets{{\n")
+    "struct StockMenuAsset { int resource_id; const wchar_t* filename; const char* sha256; };\nconstexpr std::array<StockMenuAsset,30> stock_menu_assets{{\n")
 set(MENU_RESOURCE 208)
 foreach(base main main999 file msg your chat bullet1 batch)
     # Keep all remaining resource identities stable; 214..217 are retired.
@@ -148,7 +148,7 @@ endforeach()
 # Keep remaining resource IDs unchanged and preserve helper resource 228.
 # The owner supplied BULLET2.ASC only; never fabricate a companion ANSI file.
 set(MENU_RESOURCE 229)
-foreach(MENU_NAME bulletin.ans bulletin.asc bullet2.asc qwk.ans qwk.asc chat-emote.txt sysop.ans sysop.asc spitfire-x.ans thoughts.zip graphics-help.txt SFX-Stock-Graphics-Artwork.zip)
+foreach(MENU_NAME bulletin.ans bulletin.asc bullet2.asc qwk.ans qwk.asc chat-emote.txt sysop.ans sysop.asc spitfire-x.ans thoughts.zip graphics-help.txt SFX-Stock-Graphics-Artwork.zip taglines.txt spelling-us.txt)
     # 234..241 remain owned by existing helper and DOS payloads.
     if(MENU_NAME STREQUAL "chat-emote.txt")
         set(MENU_RESOURCE 242)

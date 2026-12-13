@@ -121,7 +121,7 @@ LinuxRuntimeJobs::Outcome execute_linux_backup(const std::filesystem::path& root
         contents->bind(request,*current.value);
         bindings->refresh(cancelled);
         const auto map_name=native::layout::owned_name("file-identities-"+run.run_id+".snapshot");
-        {const auto config=native::FilePayloadDirectory::private_store(root/"config",bindings);auto source=config.read("file-identities-linux.v1");
+        {const auto config=native::FilePayloadDirectory::private_store(root/"config",bindings);auto source=config.read_backup("file-identities-linux.v1",[&](auto,auto){return !cancelled||!cancelled();});
             const auto identity=source.identity([&](auto,auto){return !cancelled||!cancelled();});
             auto output=work.create(map_name,std::max<std::uint64_t>(1,identity.bytes));
             for(std::uint64_t at=0;at<identity.bytes;){require(!cancelled||!cancelled(),"backup_identity_capture_cancelled");auto bytes=source.read(at);require(!bytes.empty(),"backup_identity_capture_short_read");output.append(bytes.data(),bytes.size());at+=bytes.size();}
