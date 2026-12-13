@@ -846,11 +846,11 @@ private:
             }
         }
         const TerminalInputRequest request{"registration.system_password", "su password: ",
-            kPasswordMaximum, EmptyInputPolicy::reject};
+            kPasswordMaximum, EmptyInputPolicy::use_default};
         auto secret = dependencies_.terminal.read_secret(request);
         if (!valid_terminal_input_result(request, secret) || !secret.has_value()) {
             explicitly_erase_terminal_secret(secret.value);
-            if (secret.outcome != TerminalOutcome::invalid &&
+            if (secret.outcome != TerminalOutcome::empty && secret.outcome != TerminalOutcome::invalid &&
                 secret.outcome != TerminalOutcome::overlength)
                 return {SystemPasswordAction::stop, terminal_code(secret.outcome)};
             return failed_system_password(account_id, scopes);

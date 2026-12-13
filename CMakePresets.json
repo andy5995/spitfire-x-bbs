@@ -24,6 +24,16 @@
       }
     },
     {
+      "name": "linux-release-x86_64",
+      "displayName": "Portable Linux x86-64 release",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-release-x86_64",
+      "cacheVariables": {
+        "SFX_PREFER_SYSTEM_LIBSODIUM": "OFF",
+        "SFX_USE_SYSTEM_OPENSSL": "OFF"
+      }
+    },
+    {
       "name": "linux-clang",
       "displayName": "Linux Clang portability verification",
       "generator": "Ninja",
@@ -39,6 +49,7 @@
   "buildPresets": [
     { "name": "windows-v143-x86", "configurePreset": "windows-v143-x86", "configuration": "Release" },
     { "name": "linux-gcc", "configurePreset": "linux-gcc" },
+    { "name": "linux-release-x86_64", "configurePreset": "linux-release-x86_64" },
     { "name": "linux-clang", "configurePreset": "linux-clang" }
   ],
   "testPresets": [

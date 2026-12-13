@@ -1004,6 +1004,38 @@ void test_sysop_threshold_ordering_and_failed_restart() {
         "failed SY records source/global/SY without false account-password scope");
 }
 
+void test_blank_system_password_counts_toward_disconnect() {
+    Fixture fixture;
+    fixture.accounts.account_result = stored(account(999));
+    script_prelogin(fixture);
+    for (unsigned attempt = 0; attempt < app::kFailedAttemptsPerConnection; ++attempt) {
+        script_name(fixture, "caller", "name");
+        fixture.names.results.push_back(stored(existing_resolution("caller name", 999)));
+        fixture.terminal.script_secret_completed("authentication.password", 10);
+        fixture.credentials.existing_results.push_back(
+            {app::AuthenticationOperationCode::completed, true, false, false, false});
+        if (attempt == 1) {
+            fixture.terminal.script_secret_completed("authentication.system_password", 14);
+            fixture.credentials.system_results.push_back(
+                {app::AuthenticationOperationCode::rejected, false, false, false, false});
+        } else {
+            fixture.terminal.script_secret_outcome("authentication.system_password", app::TerminalOutcome::empty);
+        }
+        fixture.terminal.script_presentation("authentication.failure");
+        if (attempt == app::kFailedAttemptsPerConnection - 2U)
+            fixture.terminal.script_presentation("authentication.final_attempt_warning");
+    }
+    auto active = session();
+    const auto result = run(fixture, configuration(), active);
+    require(result.code == app::Phase3aWorkflowCode::authentication_denied &&
+        fixture.terminal.clean() && fixture.admission.requests.empty() &&
+        fixture.phase3a_storage.enqueue_requests.size() == app::kFailedAttemptsPerConnection,
+        "blank and incorrect System Password entries share the existing final warning and disconnect limit");
+    require(std::count_if(fixture.credentials.observations.begin(), fixture.credentials.observations.end(),
+            [](const auto& observation) { return observation.operation == "verify_system"; }) == 1,
+        "blank System Password entries consume attempts without invoking password verification");
+}
+
 void test_notice_delivery_acknowledgement_and_replay_cleanup() {
     {
         Fixture fixture;
@@ -2261,6 +2293,7 @@ int main() {
         test_terminal_stop_outcomes_and_bootstrap();
         test_temporary_password_replacement();
         test_sysop_threshold_ordering_and_failed_restart();
+        test_blank_system_password_counts_toward_disconnect();
         test_notice_delivery_acknowledgement_and_replay_cleanup();
         test_admission_commit_and_cleanup_failures();
         test_corrected_name_and_prelogin_semantics();

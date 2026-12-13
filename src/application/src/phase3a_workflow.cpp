@@ -929,7 +929,8 @@ private:
 
     TerminalInputResult read_password(
         const std::string& identity,
-        const std::string& prompt) {
+        const std::string& prompt,
+        const EmptyInputPolicy empty_policy = EmptyInputPolicy::reject) {
         if (protocol_authentication_) {
             if (!supplied_password_ || supplied_password_->empty() ||
                 supplied_password_->size() > kPasswordMaximum ||
@@ -940,7 +941,7 @@ private:
             return {TerminalOutcome::completed, std::string(*supplied_password_)};
         }
         const TerminalInputRequest request{
-            identity, prompt, kPasswordMaximum, EmptyInputPolicy::reject};
+            identity, prompt, kPasswordMaximum, empty_policy};
         TerminalInputResult result = dependencies_.terminal.read_secret(request);
         if (!valid_terminal_input_result(request, result)) {
             explicitly_erase_terminal_secret(result.value);
@@ -1302,9 +1303,9 @@ private:
                 : stop_after_generic(*stop);
         }
         TerminalInputResult secret = read_password(
-            "authentication.system_password", "su password: ");
+            "authentication.system_password", "su password: ", EmptyInputPolicy::use_default);
         if (!secret.has_value()) {
-            if (secret.outcome == TerminalOutcome::invalid ||
+            if (secret.outcome == TerminalOutcome::empty || secret.outcome == TerminalOutcome::invalid ||
                 secret.outcome == TerminalOutcome::overlength) {
                 return failed_attempt(scopes, account.account_id, true);
             }
