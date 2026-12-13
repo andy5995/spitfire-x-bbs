@@ -5,6 +5,13 @@
   "layout_schema": "linux-lowercase-v1",
   "files": [
     {
+      "path": "bin/sfx-config",
+      "mode": "0755",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/SFX-Config"
+    },
+    {
       "path": "bin/sfx-top",
       "mode": "0755",
       "policy": "always",
@@ -928,6 +935,13 @@
       "kind": "source",
       "input": "distribution/linux/README.txt",
       "transform": "ascii-crlf"
+    },
+    {
+      "path": "sfx-config",
+      "mode": "0755",
+      "policy": "always",
+      "kind": "source",
+      "input": "distribution/linux/SFX-Config-Launcher"
     },
     {
       "path": "sfx-top",

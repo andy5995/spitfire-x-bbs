@@ -31,7 +31,7 @@ foreach(index RANGE 0 ${sfx_stock_last})
             message(FATAL_ERROR "FreeBSD install asset checksum mismatch: ${path}")
         endif()
     elseif(kind STREQUAL "source" AND
-            (path MATCHES "^(spitfire-x|prepare-sfx|sfx-top|bin/sfx-top)$" OR
+            (path MATCHES "^(spitfire-x|prepare-sfx|sfx-top|bin/sfx-top|sfx-config|bin/sfx-config)$" OR
              path MATCHES "^(bin/tzdata|config|display|web|docs)/") AND
             NOT path MATCHES "^docs/thirdparty/clamav/")
         string(JSON input GET "${entry}" input)

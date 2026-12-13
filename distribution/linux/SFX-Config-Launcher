@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Configure and control this installation from the shell."""
+import os
+from pathlib import Path
+import sys
+
+program = str(Path(__file__).resolve().with_name('bin') / 'sfx-config')
+os.execv(sys.executable, [sys.executable, program, *sys.argv[1:]])

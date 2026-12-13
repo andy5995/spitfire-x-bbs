@@ -45,6 +45,12 @@ Use B for BBS Controls, C for caller chat, M for a notice, L for Events,
 and Q to return to the shell. The console uses Python with curses.
 Complete first-time board setup in the Control Panel.
 
+Setup and Controls from the Shell
+./sfx-config runs first-run setup and starts or stops the BBS without a
+browser. Run it with --help for the commands. Setup reads the two passwords
+from a file only you can read (mode 600), or from standard input. Never put
+a password on the command line.
+
 Files and offline mail
 Use File Menu for transfers. Use Message Menu > QWK / Offline Mail for QWK
 downloads and REP uploads over ZMODEM. Match your reader's board ID to SFX.

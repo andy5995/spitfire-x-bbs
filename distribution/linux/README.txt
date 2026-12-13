@@ -388,6 +388,13 @@
         M for a notice, L for Events and Q to return to your shell.
         The console uses Python with curses and the local SFX management process.
 
+        SETUP AND CONTROLS FROM THE SHELL
+
+        "$HOME/sfx/sfx-config" runs first-run setup and starts or stops the
+        BBS without a browser. Run it with --help for the commands. Setup
+        reads the two passwords from a file only you can read (mode 600), or
+        from standard input. Never put a password on the command line.
+
         6.0 - SSH ACCESS FROM ANOTHER COMPUTER
         ----------------------------------------
 

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Configure and control a Spitfire-X board from the shell."""
+
+import argparse
+from contextlib import closing, suppress
+import getpass
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+
+class ManagementError(Exception):
+    pass
+
+
+# Copied from bin/sfx-top's management client.
+class Management:
+    def __init__(self, board):
+        try:
+            launch = subprocess.run(
+                [board / "spitfire-x", "--print-url"], capture_output=True,
+                text=True, timeout=20, check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            raise ManagementError((error.stderr or "SFX management could not start.").strip()) from None
+        except (OSError, subprocess.TimeoutExpired):
+            raise ManagementError("The SFX management launcher could not be reached.") from None
+        url = urlsplit(launch.stdout.strip())
+        token = re.fullmatch(r"launch=([0-9a-f]{64})", url.fragment)
+        if url.scheme != "http" or url.netloc != f"127.0.0.1:{url.port}" or not url.port or not token:
+            raise ManagementError("The launcher did not return a private SFX management link.")
+        self.port = url.port
+        self.headers = {"Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"}
+        session, cookie = self.exchange("/api/launch", {"token": token[1]})
+        if not cookie or not session.get("csrf"):
+            raise ManagementError("SFX management did not authorize sfx-config.")
+        self.headers.update(Cookie=cookie.split(";", 1)[0], **{"X-SFX-CSRF": session["csrf"]})
+
+    def exchange(self, path, payload=None):
+        try:
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)) as connection:
+                connection.request(
+                    "GET" if payload is None else "POST", path,
+                    None if payload is None else json.dumps(payload), self.headers,
+                )
+                response = connection.getresponse()
+                result = json.loads(response.read())
+                cookie = response.getheader("Set-Cookie")
+        except (OSError, http.client.HTTPException, ValueError):
+            detail = "Check the current state before trying the action again." if payload is not None else "SFX management did not respond."
+            raise ManagementError(detail) from None
+        if response.status == 401:
+            raise ManagementError("Management session ended. Run sfx-config again.")
+        if response.status != 200:
+            raise ManagementError(outcome(result) or f"SFX management refused the request ({response.status}).")
+        return result, cookie
+
+    def get(self, path):
+        return self.exchange(path)[0]
+
+    def post(self, path, payload):
+        return self.exchange(path, payload)[0]
+
+
+def printable(value):
+    return "".join(character if character.isprintable() else " " for character in str(value or ""))
+
+
+def outcome(result):
+    detail, diagnostic = printable(result.get("detail")), printable(result.get("diagnostic") or result.get("error"))
+    return f"{detail} [{diagnostic}]" if detail and diagnostic else detail or diagnostic
+
+
+def bounded(maximum):
+    """argparse type for the integer ranges the Set Up Your BBS form enforces."""
+    def parse(text):
+        try:
+            value = int(text)
+        except ValueError:
+            value = 0
+        if not 1 <= value <= maximum:
+            raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {maximum}")
+        return value
+    return parse
+
+
+def read_passwords(path):
+    """Return the Sysop caller password and the System Password, never from argv."""
+    if path:
+        try:
+            with open(path, encoding="utf-8") as source:
+                info = os.fstat(source.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                    raise ManagementError(f"{path} must be a regular file you own with mode 600.")
+                lines = source.read().splitlines()
+        except OSError as error:
+            raise ManagementError(f"{path}: {error.strerror}") from None
+    elif sys.stdin.isatty():
+        lines = []
+        for label in ("Sysop caller password", "Permanent System Password"):
+            first, second = getpass.getpass(label + ": "), getpass.getpass("Repeat " + label + ": ")
+            if first != second:
+                raise ManagementError("The repeated passwords must match. Nothing was sent.")
+            lines.append(first)
+    else:
+        lines = sys.stdin.read().splitlines()
+    if len(lines) < 2 or not lines[0] or not lines[1]:
+        raise ManagementError("Give the Sysop caller password on line 1 and the System Password on line 2.")
+    return lines[0], lines[1]
+
+
+def setup(api, args):
+    state = api.get("/api/setup")
+    if state.get("recovery_required"):
+        raise ManagementError("SFX needs recovery before setup: " + printable(state.get("diagnostic")))
+    if not state.get("required"):
+        raise ManagementError("First-run setup is already complete [" + printable(state.get("diagnostic")) + "].")
+    request = dict(state.get("defaults", {}))
+    for key in ("bbs_name", "time_zone", "nodes", "bind_address", "telnet_port", "ssh_enabled", "ssh_port",
+                "strong_passwords", "sysop_name"):
+        if getattr(args, key) is not None:
+            request[key] = getattr(args, key)
+    request["sysop_password"], request["system_password"] = read_passwords(args.passwords_file)
+    print(outcome(api.post("/api/setup", request)))
+
+
+def status(api, args):
+    value = api.get("/api/status")
+    if args.json:
+        print(json.dumps(value, indent=2, sort_keys=True))
+        return
+    state = ("Recovery required" if value.get("recovery_required") else "Setup required" if value.get("setup_required")
+             else "Draining" if value.get("draining") else "Running" if value.get("running") else "Stopped")
+    print(f"BBS:     {printable(value.get('bbs_name')) or '--'}")
+    print(f"State:   {state}")
+    print(f"Callers: {value.get('callers', 0)}/{value.get('configured_nodes', 0)} nodes")
+    print(f"Telnet:  {value.get('telnet_port') or '--'}   SSH: {value.get('ssh_port') or '--'}")
+    if value.get("diagnostic"):
+        print(f"Detail:  {printable(value['diagnostic'])}")
+
+
+def start(api, args):
+    print(outcome(api.post("/api/start", {})) or "BBS started.")
+
+
+def stop(api, args):
+    if not api.get("/api/status").get("running"):
+        print("The BBS is not running.")
+        return
+    result = api.post("/api/stop", {})
+    if result.get("confirmation"):
+        if not args.force:
+            with suppress(ManagementError):
+                api.post("/api/stop/cancel", {})
+            raise ManagementError(f"{result.get('callers')} caller(s) online. Nothing was stopped; use --force to stop anyway.")
+        api.post("/api/stop", {"confirmation": result["confirmation"]})
+    print("BBS stopped.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    first_run = commands.add_parser(
+        "setup", help="complete first-run setup",
+        description="Complete first-run setup. Options left out take the server's defaults. Passwords are read "
+                    "from --passwords-file, or else from standard input (prompted twice on a terminal), with the "
+                    "Sysop caller password on line 1 and the System Password on line 2.")
+    first_run.add_argument("--sysop-name", required=True)
+    first_run.add_argument("--bbs-name")
+    first_run.add_argument("--time-zone", help="IANA zone, for example America/Los_Angeles")
+    first_run.add_argument("--nodes", type=bounded(128))
+    first_run.add_argument("--bind-address")
+    first_run.add_argument("--telnet-port", type=bounded(65535))
+    first_run.add_argument("--ssh-port", type=bounded(65535))
+    for name, key, help_text in (("ssh", "ssh_enabled", "enable SSH"),
+                                 ("strong-passwords", "strong_passwords", "require strong caller passwords")):
+        group = first_run.add_mutually_exclusive_group()
+        group.add_argument("--" + name, dest=key, action="store_true", default=None, help=help_text)
+        group.add_argument("--no-" + name, dest=key, action="store_false", default=None)
+    first_run.add_argument("--passwords-file", metavar="PATH")
+    first_run.set_defaults(action=setup)
+
+    report = commands.add_parser("status", help="show the BBS state")
+    report.add_argument("--json", action="store_true", help="print the full status as JSON")
+    report.set_defaults(action=status)
+    commands.add_parser("start", help="start the BBS").set_defaults(action=start)
+    halt = commands.add_parser("stop", help="stop the BBS")
+    halt.add_argument("--force", action="store_true", help="stop even with callers online")
+    halt.set_defaults(action=stop)
+
+    args = parser.parse_args()
+    board = Path(__file__).resolve().parent.parent
+    try:
+        args.action(Management(board), args)
+    except KeyboardInterrupt:
+        parser.exit(130)
+    except ManagementError as error:
+        parser.exit(1, f"sfx-config: {printable(error)}\n")
+
+
+if __name__ == "__main__":
+    main()
