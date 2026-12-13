@@ -57,6 +57,11 @@ public:
     bool absent(std::string_view) const;
     std::string volume() const;
     FilePayloadLease read(std::string_view,bool permit_mutation=false) const;
+    // Private read-only backup artifacts. On FreeBSD, rehash the pinned
+    // file if only its change time settles after publication.
+    FilePayloadLease read_backup(std::string_view,
+        const std::function<bool(std::uint64_t,std::uint64_t)>& progress={},
+        std::uint64_t maximum=UINT64_MAX) const;
     // Sysop in-place import only, after this area was validated. Allows the
     // import binding capability to inspect a new read-only-public source;
     // ordinary private/managed reads retain their strict permission checks.
@@ -117,6 +122,9 @@ public:
     application::FileObjectIdentity object_identity() const;
     application::FileObjectIdentity native_object_identity() const;
     std::uint64_t byte_count() const;
+    // Compare before and after processing a private backup through another
+    // reader. A changed revision requires repeating that processing.
+    std::uint64_t backup_read_revision() const;
     application::FilePayloadIdentity identity(
         const std::function<bool(std::uint64_t,std::uint64_t)>& progress = {}) const;
     void rename_to(const FilePayloadDirectory&,std::string_view);

@@ -177,6 +177,20 @@ MessageReaderOutcome MessageCallerSession::read_conference(LocalEchoId echo,bool
 #include "message_session_reading.inc"
 std::optional<std::string> MessageCallerSession::enter(bool sysop){
     auto& p=ports_.compose;MessageTarget target;std::string to="All Callers";
+    if(p.editor_asset){
+        const auto actor=p.actor();if(!actor)return {};
+        const auto draft=p.storage.saved_draft(*actor);
+        if(!draft || !draft.value)return "Saved draft could not be checked.";
+        if(*draft.value){
+            const auto key=p.terminal.read_key({"message.draft.resume","[R] Resume Draft  [N] Start New  [Q] Cancel: ",{'R','N','Q'},'R'});
+            if(key.outcome==TerminalOutcome::cancelled || key.key=='Q')return "";
+            if(!key.has_key())return {};
+            if(key.key=='R'){
+                const auto outcome=reopen_message_draft(p,**draft.value,ports_.caller_name());
+                return outcome==MessageComposeOutcome::failed?std::optional<std::string>{"Draft could not be opened."}:std::optional<std::string>{""};
+            }
+        }
+    }
     MessageSelectionPorts selection{p.storage,p.terminal,p.actor};
     if(sysop){
         const auto actor=p.actor();if(!actor)return {};
@@ -209,7 +223,17 @@ std::optional<std::string> MessageCallerSession::enter(bool sysop){
 }
 std::optional<std::string> MessageCallerSession::action(MenuAction action){
     if(!is_message_action(action))return std::string(unavailable_menu_feature);
-    auto& p=ports_.compose;MessageSelectionPorts selection{p.storage,p.terminal,p.actor};
+    auto& p=ports_.compose;
+    if(action==MenuAction::editor_settings)return run_editor_settings(p);
+    if(action==MenuAction::message_draft){
+        const auto actor=p.actor();if(!actor)return {};
+        const auto draft=p.storage.saved_draft(*actor);
+        if(!draft || !draft.value)return "Saved draft could not be checked.";
+        if(!*draft.value)return "You don't have a saved draft.";
+        const auto result=reopen_message_draft(p,**draft.value,ports_.caller_name());
+        return result==MessageComposeOutcome::failed?std::optional<std::string>{"Draft could not be opened."}:std::optional<std::string>{""};
+    }
+    MessageSelectionPorts selection{p.storage,p.terminal,p.actor};
     selection.columns=[&]{return p.dimensions().columns;};
     selection.rows=[&]{return p.dimensions().rows;};
     if(!refresh_selection())return "Message selection could not be refreshed.";

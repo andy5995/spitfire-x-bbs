@@ -358,14 +358,16 @@ application::TrustedDisplayAssetReadResult Win32TrustedDisplayAssetReader::read_
     // Windows APC slots use the same strict basename grammar as BIG.
     const bool apc = dot <= 12U && (extension == ".JXL" || extension == ".PNG") &&
         application::valid_igs_display_name(std::string(logical_identity.substr(0,dot)) + ".IG");
-    const auto limit = !apc ? application::bulletin_image_source_limit(logical_identity) :
+    const bool editor_text = logical_identity == "taglines.txt" || logical_identity == "spelling-us.txt";
+    const auto limit = editor_text ? 2U * 1024U * 1024U :
+        !apc ? application::bulletin_image_source_limit(logical_identity) :
         extension == ".PNG" ? application::maximum_apc_png_bytes : application::maximum_jxl_source_bytes;
     // Keep the explicitly named stock leaves outside the include grammar.
     if ((!apc && !application::valid_trusted_display_filename(logical_identity) &&
             !application::is_bulletin_image_name(logical_identity) && !application::is_jxl_display_name(logical_identity) &&
             !application::valid_igs_display_name(logical_identity) &&
             logical_identity != "bg-prelog.ans" && logical_identity != "chat-emote.txt" &&
-            logical_identity != "thoughts.bbs" && logical_identity != "graphics-help.txt") ||
+            logical_identity != "thoughts.bbs" && logical_identity != "graphics-help.txt" && !editor_text) ||
         maximum_bytes == 0U || maximum_bytes > limit) {
         return {TrustedDisplayAssetReadCode::invalid, {}, {}, {}};
     }

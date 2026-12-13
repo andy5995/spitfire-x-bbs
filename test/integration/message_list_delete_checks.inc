@@ -50,7 +50,7 @@ void message_list_delete_checks(const std::filesystem::path& root,sfx::test::Fak
             internal::validate_sfx_shipping_database(previous.get(),true),"v31 fault retains exact trusted v30 predecessor");
     }
     db::SqliteStorage store(clean_settings,policy);
-    check(store.start() && store.health().schema_version==31,"populated v30 fixture migrates to v31");
+    check(store.start() && store.health().schema_version==sfx::test::shipping_schema_version,"populated v30 fixture migrates to the shipping version");
     const auto context=[&](const app::MessageActor& caller,const app::MessageQueryOptions& options) {
         auto result=store.begin_message_query(caller,options);
         check(static_cast<bool>(result),"open exact caller query context");

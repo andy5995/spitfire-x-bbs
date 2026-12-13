@@ -1,3 +1,4 @@
+#include "sfx/test/shipping_schema.hpp"
 #include "sfx/adapters/storage/sqlite_storage.hpp"
 #include "sfx/test/storage_fakes.hpp"
 #include "sqlite_internal.hpp"
@@ -42,7 +43,7 @@ int main(int argc,char** argv){try{
     check(argc==2,"new owned fixture parent required");const auto root=std::filesystem::absolute(argv[1])/std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());std::filesystem::create_directories(root);
     storage::SqliteStorageSettings settings;settings.data_directory=root;settings.utc_now=[]{return std::int64_t{1791920000};};sfx::test::FakeStoragePathPolicy path;
     storage::SqliteStorage db(settings,path);const auto start=db.start();if(!start)std::cerr<<"startup: "<<start.operation<<" code="<<static_cast<unsigned>(start.code)<<'\n';
-    check(start.succeeded() && db.health().schema_version==31,"actual production fresh migration through 31");check(db.shutdown().succeeded(),"stop before trusted fixture actors");
+    check(start.succeeded() && db.health().schema_version==sfx::test::shipping_schema_version,"actual production fresh migration through the shipping version");check(db.shutdown().succeeded(),"stop before trusted fixture actors");
     const auto file=root/"SFX.DB";seed(file);check(db.start().succeeded(),"production populated fixture restart");
     app::MessageActor sysop{id(1),1,1,1},alice{id(2),2,1,1},bob{id(3),3,1,1};app::MessageConfigurationActor owner{true,{}};
     auto policy=db.qwk_policy(owner);check(policy && app::valid_qwk_board_id(policy.value->board_id) && policy.value->maximum_messages==10000 && policy.value->word_wrap_default==false,"stable generated identity/count; owner-selected Off default");

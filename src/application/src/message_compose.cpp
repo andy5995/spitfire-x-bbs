@@ -2,7 +2,12 @@
 #include "sfx/application/message_presentation.hpp"
 #include "sfx/application/message_editor_help.hpp"
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <unordered_set>
+#include <utility>
+#include "message_editor_controls.hpp"
+#include "sfx/application/menu.hpp"
 
 namespace sfx::application {
 namespace {
@@ -30,7 +35,7 @@ public:
     void clear(){painted_.clear();}
 
     bool draw(const MessageEditorDimensions& size,std::size_t first_row,
-        std::vector<std::string> rows,std::size_t final_column){
+        std::vector<std::string> rows,std::size_t final_column,std::size_t first_column=1){
         const bool full=painted_.size()!=rows.size() || columns_!=size.columns || rows_!=size.rows;
         if(!full && rows==painted_)return true;
         auto frame=full?editor_.frame(to_,from_):std::string{};
@@ -39,7 +44,7 @@ public:
         };
         frame+="\x1b[?7l";
         for(std::size_t i=0;i<rows.size();++i)
-            if(full || rows[i]!=painted_[i])frame+=position(first_row+i,1)+rows[i];
+            if(full || rows[i]!=painted_[i])frame+=position(first_row+i,first_column)+rows[i];
         frame+=position(first_row+rows.size()-1,std::min<std::size_t>(final_column,size.columns));
         frame+="\x1b[0;37;40m\x1b[?7h";
         if(!ports_.write(frame))return false;
@@ -54,9 +59,31 @@ private:
     std::vector<std::string> painted_;
 };
 
+constexpr std::size_t mystic_actions_width=32;
+std::vector<std::string> mystic_action_rows(const std::vector<EditorChoice>& choices,std::size_t selected){
+    constexpr auto border="\x1b[1;34;40m";
+    constexpr auto side=static_cast<char>(0xb3),rule=static_cast<char>(0xc4);
+    constexpr auto interior=mystic_actions_width-2;
+    std::string heading=" SFX Editor Actions";
+    heading.resize(interior,' ');
+    std::vector<std::string> lines;
+    lines.push_back(std::string(border)+static_cast<char>(0xda)+"\x1b[1;36;44m"+heading+border+static_cast<char>(0xbf));
+    for(std::size_t index=0;index<choices.size();++index){
+        const auto& choice=choices[index];
+        const bool active=index==selected;
+        const auto hotkey=active?"\x1b[1;37;44m":"\x1b[1;37;40m";
+        const auto label=active?"\x1b[1;37;44m":"\x1b[0;37;40m";
+        auto text=choice.label;
+        text.resize(interior-5,' ');
+        lines.push_back(std::string(border)+side+hotkey+"  "+choice.key+label+" "+text+" "+border+side);
+    }
+    lines.push_back(std::string(border)+static_cast<char>(0xc0)+std::string(interior,rule)+static_cast<char>(0xd9));
+    return lines;
+}
+
 std::optional<char> lightbar(const MessageComposePorts& p,MessageEditorState& editor,
     std::string_view to,std::string_view from,MessageEditorKeyDecoder& keys,
-    std::string title,const std::vector<EditorChoice>& choices,char default_key,char cancel_key){
+    std::string title,const std::vector<EditorChoice>& choices,char default_key,char cancel_key,bool mystic_actions=false){
     auto selected=static_cast<std::size_t>(std::find_if(choices.begin(),choices.end(),[&](const EditorChoice& c){return c.key==default_key;})-choices.begin());
     EditorPopupFrame popup(p,editor,to,from);
     for(;;){
@@ -68,24 +95,36 @@ std::optional<char> lightbar(const MessageComposePorts& p,MessageEditorState& ed
             if(answer.outcome==TerminalOutcome::cancelled)return cancel_key;
             return answer.has_key()?answer.key:std::nullopt;
         }
-        const auto row=std::clamp(size.rows?size.rows:24U,24U,200U);
-        const std::string gray="\x1b[0;37;40m";
-        std::vector<std::string> lines;
-        const auto split=title.find('\n');
-        if(split!=std::string::npos){
-            lines.push_back(gray+"\x1b[2K"+title.substr(0,std::min<std::size_t>(split,80)));
-            lines.push_back(gray+"\x1b[2K"+title.substr(split+1,80));
-        }else lines.push_back(gray+"\x1b[2K"+title.substr(0,80));
-        std::string buttons=gray+"\x1b[2K";
-        std::size_t cells{};
-        for(std::size_t i=0;i<choices.size();++i){
-            buttons+=i==selected?"\x1b[0;30;47m":"\x1b[0;37;40m";
-            buttons+=" "+choices[i].label+" ";
-            cells+=choices[i].label.size()+2;
+        const auto row=std::clamp(size.rows?size.rows:24U,12U,200U);
+        if(mystic_actions){
+            auto lines=mystic_action_rows(choices,selected);
+            const auto first_row=1+(row-lines.size())/2;
+            const auto first_column=80-mystic_actions_width-1;
+            if(!popup.draw(size,first_row,std::move(lines),first_column+mystic_actions_width-2,first_column))return {};
+        }else{
+            const std::string gray="\x1b[0;37;40m";
+            std::vector<std::string> lines;
+            const auto split=title.find('\n');
+            if(split!=std::string::npos){
+                lines.push_back(gray+"\x1b[2K"+title.substr(0,std::min<std::size_t>(split,80)));
+                lines.push_back(gray+"\x1b[2K"+title.substr(split+1,80));
+            }else lines.push_back(gray+"\x1b[2K"+title.substr(0,80));
+            std::string buttons=gray+"\x1b[2K";
+            std::size_t cells{};
+            for(std::size_t i=0;i<choices.size();++i){
+                const auto width=choices[i].label.size()+2;
+                if(cells+width>=size.columns){
+                    lines.push_back(std::move(buttons));
+                    buttons=gray+"\x1b[2K";cells=0;
+                }
+                buttons+=i==selected?"\x1b[0;30;47m":"\x1b[0;37;40m";
+                buttons+=" "+choices[i].label+" ";
+                cells+=width;
+            }
+            lines.push_back(std::move(buttons));
+            const auto first_row=row+1-lines.size();
+            if(!popup.draw(size,first_row,std::move(lines),cells+1))return {};
         }
-        lines.push_back(std::move(buttons));
-        const auto first_row=row+1-lines.size();
-        if(!popup.draw(size,first_row,std::move(lines),cells+1))return {};
         const auto byte=p.byte();std::optional<MessageEditorInput> input;
         if(byte.outcome==TerminalOutcome::timed_out)input=keys.idle();else if(byte.byte)input=keys.feed(*byte.byte);else return {};
         if(!input)continue;
@@ -109,6 +148,84 @@ bool subject_prompt(const MessageComposePorts& p,MessageEditorState& editor){
     const auto input=p.terminal.read_visible({"message.subject","Subject: ",kMessageSubjectCells,EmptyInputPolicy::use_default,editor.draft().subject()});
     if(input.outcome==TerminalOutcome::cancelled)return true;
     return completed(input.outcome) && editor.draft().set_subject(input.value)==MessageValidation::valid;
+}
+TerminalOutcome vi_help(const MessageComposePorts& p,MessageEditorKeyDecoder& keys){
+    constexpr std::string_view dark="\x1b[1;30;40m",gray="\x1b[0;37;40m",white="\x1b[1;37;40m";
+    using HelpRow=std::pair<std::string_view,std::string_view>;
+    constexpr std::array<HelpRow,18> commands{{
+        {"i", "Insert before the cursor"},
+        {"a", "Append after the cursor"},
+        {"Esc", "Return to Normal mode while editing"},
+        {"h", "Move left"},
+        {"j", "Move down"},
+        {"k", "Move up"},
+        {"l", "Move right"},
+        {"w", "Go to the next word"},
+        {"b", "Go to the previous word"},
+        {"e", "Go to the end of a word"},
+        {"/", "Find text"},
+        {"v", "Select characters"},
+        {"V", "Select whole lines"},
+        {"u", "Undo the last change"},
+        {"Ctrl+R", "Redo the last change"},
+        {":w / :wq / :send", "Open Send"},
+        {":menu", "Open Actions, including Save Draft"},
+        {":spell", "Check spelling"},
+    }};
+    const auto position=[](std::size_t row,unsigned column){
+        return "\x1b["+std::to_string(row)+";"+std::to_string(column)+"H";
+    };
+    unsigned shown_rows{};
+    std::size_t page{},shown_page{};
+    for(;;){
+        const auto size=p.dimensions();
+        const auto rows=std::min(size.rows?size.rows:24U,200U);
+        if(!size.ansi || (size.columns && size.columns<80) || rows<12)return TerminalOutcome::completed;
+        const bool full=rows>=24;
+        const std::size_t page_size=full?commands.size():std::min<std::size_t>(commands.size(),rows-3);
+        const auto last_page=(commands.size()-1)/page_size;
+        page=std::min(page,last_page);
+        const auto footer=rows>24?rows-1:rows;
+        if(rows!=shown_rows || page!=shown_page){
+            std::string frame;
+            if(rows!=shown_rows){
+                frame.append(gray).append("\x1b[2J").append(position(full?2:1,4));
+                frame.append(dark).append(">>>> ").append(gray).append("VI-STYLE HELP").append(dark).append(" <<<<");
+                if(full)frame.append(position(footer-1,4)).append(74,static_cast<char>(0xc4));
+            }
+            const auto first=page*page_size;
+            for(std::size_t index=0;index<page_size;++index){
+                frame.append(position((full?4:3)+index,5)).append(gray).append("\x1b[2K");
+                if(first+index>=commands.size())continue;
+                const auto& [key,action]=commands[first+index];
+                frame.append(dark).append("[").append(white).append(key).append(dark).append("]");
+                frame.append(position((full?4:3)+index,27)).append(gray).append(action);
+            }
+            frame.append(position(footer,4)).append(gray).append("\x1b[2K");
+            frame.append(white).append("Enter").append(dark).append(" / ").append(white).append("Esc");
+            frame.append(gray).append("   Return to message");
+            if(last_page)frame.append("   ").append(white).append("PgUp / PgDn").append(gray).append(" More commands");
+            if(!p.write(frame))return TerminalOutcome::output_failure;
+            shown_rows=rows;
+            shown_page=page;
+        }
+        const auto byte=p.byte();
+        std::optional<MessageEditorInput> input;
+        if(byte.outcome==TerminalOutcome::timed_out)input=keys.idle();
+        else if(byte.byte)input=keys.feed(*byte.byte);
+        else return byte.outcome;
+        if(!input)continue;
+        if(input->command==MessageEditorCommand::actions || input->command==MessageEditorCommand::quote)
+            return TerminalOutcome::completed;
+        if(!input->event)continue;
+        const auto key=input->event->key;
+        if(key==MessageEditorKey::enter){
+            if(p.accepted_key){p.accepted_key(input->event->byte=='\r');keys.reset();}
+            return TerminalOutcome::completed;
+        }
+        if(key==MessageEditorKey::page_up && page>0)--page;
+        if(key==MessageEditorKey::page_down && page<last_page)++page;
+    }
 }
 std::optional<char> help_prompt(const MessageComposePorts& p,MessageEditorKeyDecoder& keys){
     std::string rendered;
@@ -246,14 +363,46 @@ bool quote_prompt(const MessageComposePorts& p,MessageEditorState& editor,Messag
         if(!say(p,"Quote exceeds the message limit; select fewer lines or cancel. No text inserted."))return false;
     }
 }
+#include "message_editor_actions.inc"
 } // namespace
+
+std::optional<std::string> run_editor_settings(const MessageComposePorts& p){
+    if(!p.editor_asset)return "Fullscreen editor settings are unavailable.";
+    std::string feedback;
+    for(;;){
+        const auto actor=p.actor();if(!actor)return {};
+        const auto preferences=p.storage.editor_preferences(*actor);
+        if(!preferences || !preferences.value)return "Editor settings could not be loaded.";
+        const auto selection=*preferences.value;
+        const auto option=[](unsigned number,unsigned active,const char* label){
+            return "["+std::to_string(number)+"] "+label+(number==active?" *":"");
+        };
+        const auto look=selection.controls==MessageEditorControls::sfx?1U+static_cast<unsigned>(selection.look):0U;
+        const auto controls=4U+static_cast<unsigned>(selection.controls);
+        const auto pane=">>>> FULLSCREEN EDITOR SETTINGS <<<<\r\n\r\nLook:\r\n"+
+            option(1,look,"SFX Default")+"\r\n"+option(2,look,"IceEdit-style")+"\r\n"+option(3,look,"Mystic-style")+
+            "\r\n\r\nControls:\r\n"+
+            option(4,controls,"SFX Default")+"\r\n"+option(5,controls,"Nano-style")+"\r\n"+option(6,controls,"Vi-style")+
+            "\r\n"+feedback+"\r\n";
+        if(p.terminal.clear_screen()!=TerminalOutcome::completed || !p.write(system_menu_text(pane,p.dimensions().ansi)))return {};
+        const auto choice=p.terminal.read_key({"message.editor.settings","Choose 1-6, [Q]/Escape to return: ",{'1','2','3','4','5','6','Q'},{}});
+        if(choice.outcome==TerminalOutcome::cancelled || choice.key=='Q')return "";
+        if(!choice.has_key())return {};
+        feedback=p.storage.set_editor_preference(*actor,static_cast<unsigned>(*choice.key-'0'))?"":"Could not save the editor choice.";
+    }
+}
+
+MessageComposeOutcome reopen_message_draft(const MessageComposePorts& p,const SavedMessageDraft& draft,std::string from){
+    return compose_local_message_detail(p,draft.target,draft.to,std::move(from),draft.parent,draft.subject,&draft);
+}
+
 MessageComposeOutcome compose_local_message(const MessageComposePorts& p,const MessageTarget& target,
     std::string to,std::string from,std::optional<MessageId> parent,std::string subject){
     const auto result=compose_local_message_detail(p,target,std::move(to),std::move(from),parent,std::move(subject));
     return result==MessageComposeOutcome::discarded?MessageComposeOutcome::cancelled:result;
 }
 MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,const MessageTarget& target,
-    std::string to,std::string from,std::optional<MessageId> parent,std::string subject){
+    std::string to,std::string from,std::optional<MessageId> parent,std::string subject,const SavedMessageDraft* resume){
     if(!p.actor || !p.operation || !p.dimensions || !p.byte || !p.write)return MessageComposeOutcome::failed;
     auto actor=p.actor();if(!actor)return MessageComposeOutcome::failed;
     auto context=p.storage.begin_message(*actor,target,parent);
@@ -268,6 +417,24 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
         return shown?MessageComposeOutcome::cancelled:MessageComposeOutcome::failed;
     }
     MessageEditorState editor(context.value->maximum_lines);editor.draft().set_subject(subject);
+    MessageEditorPreferences preferences;
+    const bool features=static_cast<bool>(p.editor_asset);
+    if(features){
+        const auto current=p.storage.editor_preferences(*actor);
+        if(current && current.value)preferences=*current.value;
+        editor.configure(preferences,p.time_left?p.time_left():std::string{},target.kind);
+    }
+    MessageControlKeys controls(editor,preferences.controls);
+    std::optional<Identifier128> draft_token;
+    if(resume){
+        draft_token=resume->token;
+        const auto size=p.dimensions();editor.resize(size.ansi,size.columns,size.rows);
+        if(editor.replace_text(resume->body,editor.full_screen()?0:resume->body.size())!=MessageValidation::valid){
+            say(p,"The saved draft exceeds the current message limit.");
+            return MessageComposeOutcome::failed;
+        }
+    }
+    const auto disconnect_actor=*actor;
     struct InputModeRestore {
         const MessageComposePorts& ports;bool enabled{};
         ~InputModeRestore(){if(enabled)ports.write("\x1b[?67h");}
@@ -275,7 +442,11 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
     auto current_target=target;
     if(target.remote&&!say(p,"Network: "+message_network_name(p.storage,*actor,target.remote->network)+"\nFrom: "+from+" ("+target.remote->source_aka+")\nTo: "+target.remote->name+" ("+target.remote->address+")"))return MessageComposeOutcome::failed;
     bool refresh_context=false;
-    if(!subject_prompt(p,editor))return MessageComposeOutcome::failed;
+    if(!resume && !subject_prompt(p,editor))return MessageComposeOutcome::failed;
+    auto saved_text=editor.text(),saved_subject=editor.draft().subject();
+    const auto dirty=[&]{return editor.text()!=saved_text || editor.draft().subject()!=saved_subject;};
+    if(resume && !editor.full_screen() && !say(p,"To: "+to+"\nSubject: "+subject+"\n\n"+editor.draft().body().canonical_lf))
+        return MessageComposeOutcome::failed;
     MessageEditorKeyDecoder decoder;
     std::optional<CommitMessageRequest> uncertain;
     std::optional<std::size_t> live_command_row;
@@ -283,6 +454,13 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
     MessageEditorScreen rendered;
     bool line_banner=false;
     const auto reset_terminal=[&]{return p.dimensions().ansi?p.write("\x1b[?7h\x1b[0m\r\n"):true;};
+    const auto draft_snapshot=[&]{return SavedMessageDraft{p.operation(),current_target,parent,to,editor.draft().subject(),editor.text()};};
+    const auto autosave=[&](TerminalOutcome outcome){
+        if(!features || outcome!=TerminalOutcome::disconnected || uncertain)return;
+        const auto& text=editor.text();
+        if(std::any_of(text.begin(),text.end(),[](char c){return c!=' ' && c!='\n' && c!='\t';}))
+            p.storage.save_draft(disconnect_actor,draft_snapshot(),{});
+    };
     const auto fresh_context=[&]()->std::optional<ComposeContext>{
         const auto current=p.actor();if(!current)return {};
         const auto refreshed=p.storage.begin_message(*current,current_target,parent);
@@ -301,14 +479,23 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
         }else if(pending_command){command=*pending_command;pending_command.reset();}
         else if(editor.full_screen()){
             const auto frame=editor.update_frame(to,from,rendered);
-            if(!frame.empty()&&!p.write(frame))return MessageComposeOutcome::failed;
+            if(!frame.empty()&&!p.write(frame)){
+                // The stream can close while repainting, before the next read.
+                autosave(TerminalOutcome::disconnected);
+                return MessageComposeOutcome::failed;
+            }
             auto byte=p.byte();std::optional<MessageEditorInput> input;
             if(byte.outcome==TerminalOutcome::timed_out)input=decoder.idle();
             else if(byte.byte)input=decoder.feed(*byte.byte);
-            else return MessageComposeOutcome::failed;
+            else {autosave(byte.outcome);return MessageComposeOutcome::failed;}
             if(!input)continue;
             command.command=input->command;
-            if(input->event){
+            const bool alternate=preferences.controls!=MessageEditorControls::sfx;
+            if(alternate){
+                command.command=controls.input(*input);
+                if(command.command==MessageEditorCommand::none)continue;
+            }
+            if(!alternate && input->event){
                 const auto event=*input->event;const auto row=editor.cursor_row();
                 if(event.key==MessageEditorKey::text && !live_command_row &&
                     (row>=editor.draft().body().rows.size() || editor.draft().body().rows[row].empty()))live_command_row=row;
@@ -324,17 +511,21 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
                 if(event.key!=MessageEditorKey::text && event.key!=MessageEditorKey::backspace)live_command_row.reset();
                 if(command.command==MessageEditorCommand::none)continue;
             }
-            if(!reset_terminal())return MessageComposeOutcome::failed;
+            if(!reset_terminal()){
+                autosave(TerminalOutcome::disconnected);
+                return MessageComposeOutcome::failed;
+            }
         }else{
             rendered.clear();
             if(!line_banner){
                 if(!say(p,"["+std::to_string(editor.draft().maximum_lines())+" Line Maximum] - Enter your message now") ||
-                   !say(p,"/S Save, /A Abort, /? Help; empty Enter adds a blank line."))return MessageComposeOutcome::failed;
+                   !say(p,features?"/S Send, /A Abort, /DRAFT Save Draft, /SPELL Check Spelling, /? Help.":
+                       "/S Save, /A Abort, /? Help; empty Enter adds a blank line."))return MessageComposeOutcome::failed;
                 line_banner=true;
             }
             const auto line=p.terminal.read_visible({"message.body.line",std::to_string(editor.cursor_row()+1)+": ",4096,EmptyInputPolicy::use_default,{}});
             if(line.outcome==TerminalOutcome::cancelled)command.command=MessageEditorCommand::help;
-            else if(!completed(line.outcome))return MessageComposeOutcome::failed;
+            else if(!completed(line.outcome)){autosave(line.outcome);return MessageComposeOutcome::failed;}
             else command=message_line_command(line.value);
             if(command.command==MessageEditorCommand::none){
                 const auto result=editor.insert_data(line.value+"\n");
@@ -343,6 +534,73 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
             }
         }
         rendered.clear();
+        if(command.command==MessageEditorCommand::ex_prompt || command.command==MessageEditorCommand::find){
+            const bool ex=command.command==MessageEditorCommand::ex_prompt;
+            const auto result=p.terminal.read_visible({ex?"message.vi.command":"message.editor.find",ex?":":"Find: ",ex?16U:79U,EmptyInputPolicy::use_default,{}});
+            if(result.outcome==TerminalOutcome::disconnected){autosave(result.outcome);return MessageComposeOutcome::failed;}
+            if(!result.has_value())continue;
+            if(ex)command.command=controls.execute(result.value);
+            else {controls.find(result.value);continue;}
+        }
+        if(command.command==MessageEditorCommand::quit_clean){
+            if(dirty()){editor.notice("Unsaved edits. Save Draft in :menu or use :q! to discard edits.");continue;}
+            return MessageComposeOutcome::cancelled;
+        }
+        if(command.command==MessageEditorCommand::discard_edits)return MessageComposeOutcome::discarded;
+        if(command.command==MessageEditorCommand::exit_editor){
+            if(!dirty())return MessageComposeOutcome::cancelled;
+            const auto exit=lightbar(p,editor,to,from,decoder,"Unsaved edits",
+                {{'D',"Save Draft"},{'A',"Discard Changes"},{'C',"Cancel"}},'C','C');
+            if(!exit)return MessageComposeOutcome::failed;
+            if(*exit=='A')return MessageComposeOutcome::discarded;
+            if(*exit=='C')continue;
+            command.command=MessageEditorCommand::save_draft_exit;
+        }
+        if(command.command==MessageEditorCommand::save_draft || command.command==MessageEditorCommand::save_draft_exit){
+            if(!features || !p.actor()){if(!say(p,"Draft saving is unavailable."))return MessageComposeOutcome::failed;continue;}
+            const auto current_actor=p.actor();if(!current_actor)return MessageComposeOutcome::failed;
+            const auto prior=p.storage.saved_draft(*current_actor);
+            if(!prior || !prior.value){if(!say(p,"Could not check the saved draft."))return MessageComposeOutcome::failed;continue;}
+            std::optional<Identifier128> expected;
+            if(*prior.value){
+                expected=(**prior.value).token;
+                if(expected!=draft_token){
+                    const auto answer=p.terminal.read_key({"message.draft.replace","Replace existing draft? [y/N] ",{'Y','N'},'N'});
+                    if(answer.outcome==TerminalOutcome::disconnected)return MessageComposeOutcome::failed;
+                    if(!answer.has_key() || answer.key!='Y')continue;
+                }
+            }
+            const auto draft=draft_snapshot();
+            if(!p.storage.save_draft(*current_actor,draft,expected)){
+                if(!say(p,"Draft was not saved. The saved draft may have changed."))return MessageComposeOutcome::failed;
+                continue;
+            }
+            draft_token=draft.token;saved_text=editor.text();saved_subject=editor.draft().subject();
+            editor.notice("Draft saved.");
+            if(command.command==MessageEditorCommand::save_draft_exit){
+                say(p,"Draft saved.");return MessageComposeOutcome::cancelled;
+            }
+            if(!editor.full_screen() && !say(p,"Draft saved."))return MessageComposeOutcome::failed;
+            continue;
+        }
+        if(command.command==MessageEditorCommand::delete_draft){
+            if(!draft_token){if(!say(p,"You don't have a saved draft open."))return MessageComposeOutcome::failed;continue;}
+            const auto answer=p.terminal.read_key({"message.draft.delete","Delete this saved draft? [y/N] ",{'Y','N'},'N'});
+            if(answer.outcome==TerminalOutcome::disconnected)return MessageComposeOutcome::failed;
+            if(answer.key!='Y')continue;
+            const auto current_actor=p.actor();if(!current_actor)return MessageComposeOutcome::failed;
+            if(!p.storage.delete_draft(*current_actor,*draft_token)){
+                if(!say(p,"The saved draft changed or could not be deleted."))return MessageComposeOutcome::failed;
+                continue;
+            }
+            if(!say(p,"Draft deleted."))return MessageComposeOutcome::failed;
+            return MessageComposeOutcome::discarded;
+        }
+        if(command.command==MessageEditorCommand::spell){
+            const auto outcome=check_spelling(p,editor,decoder,to,from);
+            if(outcome!=TerminalOutcome::completed){autosave(outcome);return MessageComposeOutcome::failed;}
+            continue;
+        }
 #include "message_upload_compose.inc"
         if(command.command==MessageEditorCommand::save){
             if(uncertain){
@@ -381,14 +639,38 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
             if(current_target.remote){
                 if(p.terminal.clear_screen()!=TerminalOutcome::completed||!say(p,"Network: "+message_network_name(p.storage,*actor,current_target.remote->network)+"\nFrom: "+from+" ("+current_target.remote->source_aka+")\nTo: "+current_target.remote->name+" ("+current_target.remote->address+")"))return MessageComposeOutcome::failed;
             }
-            if(!say(p,"To: "+to+"\nSubject: "+editor.draft().subject()))return MessageComposeOutcome::failed;
-            const auto answer=editor.full_screen()&&!current_target.remote?TerminalKeyResult{TerminalOutcome::completed,
-                lightbar(p,editor,to,from,decoder,"To: "+to+"\nSubject: "+editor.draft().subject(),{{'Y',"Yes - Save"},{'N',"No - Edit"}},'Y','N')}:
-                p.terminal.read_key({"message.save.confirm","Save this message? [Y/n]",{'Y','N'},'Y'});
+            const auto summary="To: "+to+"\nSubject: "+editor.draft().subject();
+            if(!say(p,summary))return MessageComposeOutcome::failed;
+            const bool confirm_send=editor.full_screen() && preferences.controls!=MessageEditorControls::sfx;
+            TerminalKeyResult answer;
+            if(editor.full_screen() && !current_target.remote){
+                const auto selected=confirm_send?
+                    lightbar(p,editor,to,from,decoder,"Send this message to "+to+"?\nSubject: "+editor.draft().subject(),
+                        {{'Y',"[Y] Send"},{'N',"[N] Keep Editing"}},'N','N'):
+                    lightbar(p,editor,to,from,decoder,summary,{{'Y',"Yes - Save"},{'N',"No - Edit"}},'Y','N');
+                answer={TerminalOutcome::completed,selected};
+            }else{
+                answer=p.terminal.read_key({"message.save.confirm",
+                    confirm_send?"Send this message? [Y] Send, [N] Keep Editing (default): ":"Save this message? [Y/n]",
+                    {'Y','N'},confirm_send?'N':'Y'});
+            }
             if(answer.outcome==TerminalOutcome::cancelled || answer.key=='N')continue;
             if(!answer.has_key())return MessageComposeOutcome::failed;
+            auto tagline=choose_tagline(p,editor,decoder);
+            if(tagline.disconnected){autosave(TerminalOutcome::disconnected);return MessageComposeOutcome::failed;}
+            if(!tagline.ready)continue;
+            auto body=editor.draft().body().canonical_lf;
+            if(!tagline.tagline.empty()){
+                const auto end=body.find_last_not_of("\n\r");
+                if(end!=body.npos)body.resize(end+1);
+                body+="\n\n... "+tagline.tagline;
+                if(!normalize_message_body(body,editor.draft().maximum_lines())){
+                    if(!say(p,"The tagline exceeds the message limit. Shorten the message or send without a tagline."))return MessageComposeOutcome::failed;
+                    continue;
+                }
+            }
             actor=p.actor();if(!actor)return MessageComposeOutcome::failed;
-            CommitMessageRequest request{*actor,p.operation(),*context.value,editor.draft().subject(),editor.draft().body().canonical_lf};
+            CommitMessageRequest request{*actor,p.operation(),*context.value,editor.draft().subject(),std::move(body),{},draft_token};
             const auto saved=p.storage.commit_message(request);
             if(saved && saved.value){say(p,current_target.kind==MessageKind::private_ftn?"NetMail saved and queued. Link delivery is pending.":"Message saved.");return MessageComposeOutcome::saved;}
             const auto known=p.storage.message_commit_outcome(request);
@@ -407,15 +689,44 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
         else if(command.command==MessageEditorCommand::quote){if(parent){if(!quote_prompt(p,editor,*parent,to,from,decoder))return MessageComposeOutcome::failed;}else if(!say(p,"Quote is available only while replying."))return MessageComposeOutcome::failed;live_command_row.reset();}
         else if(command.command==MessageEditorCommand::help || command.command==MessageEditorCommand::actions){
             if(editor.full_screen() && command.command==MessageEditorCommand::actions){
-                std::vector<EditorChoice> choices{{'S',"Save"},{'A',"Abort"},{'E',"Edit"},{'T',"Subject"}};
+                const bool mystic=preferences.look==MessageEditorLook::mystic && preferences.controls==MessageEditorControls::sfx;
+                std::vector<EditorChoice> choices{{'S',features?"Send":"Save"},{'A',"Abort"},
+                    {'E',mystic?"Continue Editing":"Edit"},{'T',mystic?"Change Subject":"Subject"}};
                 if(parent)choices.push_back({'Q',"Quote"});
                 choices.push_back({'H',"Help"});
-                const auto selected=lightbar(p,editor,to,from,decoder,std::string("Editor actions - ")+(editor.inserting()?"Insert":"Overwrite"),choices,'E','E');
+                if(features){
+                    choices.push_back({'D',mystic?"Save Draft":"[D] Save Draft"});
+                    choices.push_back({'P',mystic?"Check Spelling":"[P] Check Spelling"});
+                    if(draft_token)choices.push_back({'X',mystic?"Delete Draft":"[X] Delete Draft"});
+                }
+                if(mystic)std::sort(choices.begin(),choices.end(),[](const EditorChoice& left,const EditorChoice& right){
+                    constexpr std::string_view order="ESDATQPXH";
+                    return order.find(left.key)<order.find(right.key);
+                });
+                const auto selected=lightbar(p,editor,to,from,decoder,std::string("Editor actions - ")+(editor.inserting()?"Insert":"Overwrite"),choices,'E','E',mystic);
                 if(!selected)return MessageComposeOutcome::failed;
                 if(*selected!='H'){
-                    if(*selected!='E')pending_command=MessageLineCommand{*selected=='S'?MessageEditorCommand::save:*selected=='A'?MessageEditorCommand::abort:*selected=='Q'?MessageEditorCommand::quote:MessageEditorCommand::subject,{}};
+                    if(*selected!='E'){
+                        const auto choice=*selected=='D'?MessageEditorCommand::save_draft:*selected=='P'?MessageEditorCommand::spell:
+                            *selected=='X'?MessageEditorCommand::delete_draft:*selected=='S'?MessageEditorCommand::save:
+                            *selected=='A'?MessageEditorCommand::abort:*selected=='Q'?MessageEditorCommand::quote:MessageEditorCommand::subject;
+                        pending_command=MessageLineCommand{choice,{}};
+                    }
                     continue;
                 }
+            }
+            if(preferences.controls!=MessageEditorControls::sfx && editor.full_screen()){
+                TerminalOutcome held;
+                if(preferences.controls==MessageEditorControls::vi){
+                    held=vi_help(p,decoder);
+                }else{
+                    if(!say(p,"Ctrl+O Send, Ctrl+X Exit, Ctrl+W Find, Ctrl+T Actions, Ctrl+K Cut, Ctrl+U Paste. "
+                        "Open Actions to save a draft or check spelling."))return MessageComposeOutcome::failed;
+                    held=p.terminal.pause({"message.editor.controls.help"});
+                }
+                if(held==TerminalOutcome::disconnected){autosave(held);return MessageComposeOutcome::failed;}
+                if(held!=TerminalOutcome::completed && held!=TerminalOutcome::cancelled)return MessageComposeOutcome::failed;
+                continue;
             }
             const auto choice=help_prompt(p,decoder);
             if(!choice)return MessageComposeOutcome::failed;
@@ -432,7 +743,8 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
             MessageValidation result;
             if(command.command==MessageEditorCommand::delete_line)result=editor.draft().delete_line(*line);
             else{const auto input=p.terminal.read_visible({"message.line.replacement","Replacement text (Escape cancels): ",4096,EmptyInputPolicy::use_default,{}});if(input.outcome==TerminalOutcome::cancelled)continue;if(!completed(input.outcome))return MessageComposeOutcome::failed;result=command.command==MessageEditorCommand::edit_line?editor.draft().replace_line(*line,input.value):editor.draft().insert_line(*line,input.value);}
-            if(result!=MessageValidation::valid && !say(p,"Edit exceeds a limit; draft unchanged."))return MessageComposeOutcome::failed;
+            if(result==MessageValidation::valid)editor.finish_line_edit();
+            else if(!say(p,"Edit exceeds a limit; draft unchanged."))return MessageComposeOutcome::failed;
         }else if(command.command==MessageEditorCommand::invalid){if(!say(p,"Invalid editor command; draft unchanged."))return MessageComposeOutcome::failed;}
     }
 }

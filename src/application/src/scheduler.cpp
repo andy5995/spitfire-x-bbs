@@ -157,8 +157,8 @@ SchedulerState default_message_scheduler_state(const std::string_view job){
 
 bool valid_backup_destination_text(const std::string_view value) noexcept {
     if (value.empty()) return true;
-#if defined(__linux__)
-    // Linux also preserves readable Windows-form saved settings for explicit
+#if defined(__linux__) || defined(__FreeBSD__)
+    // Unix also preserves readable Windows-form saved settings for explicit
     // correction after a folder move. Native destination custody must reject
     // those foreign paths; syntax acceptance never selects a fallback.
     if(value.front()=='/') {

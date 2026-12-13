@@ -5,14 +5,14 @@ Start with a fresh extraction of SFX-1.0.0b7-Full-Source.zip from:
 Verify its SHA-256 against the b7 release checksums. Overlay the contents of
 the v1.0.0b25 source tag on SourceSnapshot, keeping all companion folders
 and pinned inputs from the full archive. Make the overlay from a local Git clone.
-  git archive --format=tar -o b25-source.tar v1.0.0b25
-  tar -xf b25-source.tar -C /path/to/SourceSnapshot
+  git archive --format=tar -o b26-source.tar v1.0.0b25
+  tar -xf b26-source.tar -C /path/to/SourceSnapshot
 Use that SourceSnapshot for the commands below. The optional NetMail Center
 program builds with the netmailcenter CMake target on both platforms. See
 doors/netmailcenter/README.txt for its artwork and installation steps.
 
-The b25 source tag contains the pinned Windows SFX Guess r2 starter archive.
-For Linux, copy StarterRuntime/linux/sfxguess32 from the b25 corresponding
+The b26 source tag contains the pinned Windows SFX Guess r2 starter archive.
+For Linux, copy StarterRuntime/linux/sfxguess32 from the b26 corresponding
 source archive into linux-runtime-assets/doors/sfxguess32/sfxguess32.
 For FreeBSD, use StarterRuntime/freebsd/sfxguess32 as the Guess input in
 the FreeBSD starter binary directory. The source archive includes the

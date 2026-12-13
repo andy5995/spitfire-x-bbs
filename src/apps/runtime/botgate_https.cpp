@@ -5,6 +5,9 @@
 #include <openssl/x509_vfy.h>
 #include <memory>
 #include <string_view>
+#if defined(__FreeBSD__)
+#include <future>
+#endif
 #ifndef _WIN32
 #include <cerrno>
 #include <pthread.h>
@@ -14,7 +17,7 @@
 namespace sfx::apps::runtime::https {
 static_assert(std::string_view(bundle_hash)==sfx_botgate_ca_sha256,"CA diagnostic hash must match embedded bytes");
 namespace {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__FreeBSD__)
 // CURLOPT_NOSIGNAL leaves OpenSSL's possible SIGPIPE to its caller. Contain
 // it in this worker only, including curl cleanup, without changing handlers
 // or consuming a signal that was already pending when the caller entered.
@@ -72,13 +75,11 @@ bool initialized() {
     static const bool ok=curl_global_init(CURL_GLOBAL_DEFAULT)==CURLE_OK;
     return ok;
 }
-}
-std::string implementation() { return initialized()?curl_version():"curl_initialization_failed"; }
-Result get(const char* url,const std::atomic<bool>& stop,
+Result get_on_this_thread(const char* url,const std::atomic<bool>& stop,
     const std::function<void(std::uint64_t)>& notify,const std::string* fixture_ca,RequestLimits limits) {
     Result result;result.error="feed_https_initialization_failed";
     if(stop.load()) { result.error="feed_cancelled_or_timed_out";return result; }
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__FreeBSD__)
     PipeSignals signals;
     if(!signals.ready()) { result.error="feed_https_signal_mask_failed";return result; }
 #endif
@@ -142,3 +143,33 @@ Result get(const char* url,const std::atomic<bool>& stop,
     result.bytes=std::move(transfer.bytes);result.error.clear();return result;
 }
 }
+
+std::string implementation() { return initialized()?curl_version():"curl_initialization_failed"; }
+
+Result get(const char* url,const std::atomic<bool>& stop,
+    const std::function<void(std::uint64_t)>& notify,const std::string* fixture_ca,RequestLimits limits) {
+#if defined(__FreeBSD__)
+    if(stop.load()) {
+        Result cancelled;
+        cancelled.error="feed_cancelled_or_timed_out";
+        return cancelled;
+    }
+    // FreeBSD can queue separate SIGPIPEs from the transfer and its cleanup.
+    // Leave them blocked until this thread exits. Pending signals and the
+    // signal mask on the calling thread stay untouched.
+    return std::async(std::launch::async,[&] {
+        sigset_t signals{};
+        sigemptyset(&signals);
+        sigaddset(&signals,SIGPIPE);
+        if(pthread_sigmask(SIG_BLOCK,&signals,nullptr)!=0) {
+            Result failure;
+            failure.error="feed_https_signal_mask_failed";
+            return failure;
+        }
+        return get_on_this_thread(url,stop,notify,fixture_ca,limits);
+    }).get();
+#else
+    return get_on_this_thread(url,stop,notify,fixture_ca,limits);
+#endif
+}
+} // namespace sfx::apps::runtime::https

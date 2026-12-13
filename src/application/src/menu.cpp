@@ -24,7 +24,8 @@ const std::array<MenuDefinition,12> definitions{{
         {'L',"QWK / Offline Mail",Action::open,Id::qwk}, {'C',"Change Conference",Action::message_change}, {'R',"Read Messages",Action::message_read},
         {'B',"Browse Messages",Action::message_browse}, {'S',"Specific Caller Messages",Action::message_addressed}, {'E',"Enter a Message",Action::message_enter},
         {'Y',"Your Message Scan",Action::message_personal},
-        {'A',"Message Scan Settings",Action::message_settings}, {'T',"Search Messages",Action::message_search},
+        {'A',"Message Scan Settings",Action::message_settings}, {'D',"Review Draft",Action::message_draft},
+        {'T',"Search Messages",Action::message_search},
         {'F',"File Menu",Action::open,Id::files}, {'W',"Who's On-line",Action::online},
         {'?',"Help",Action::help}, {'Q',"Main Menu",Action::open,Id::main},
         {'G',"Goodbye / Logoff",Action::goodbye},
@@ -59,7 +60,8 @@ const std::array<MenuDefinition,12> definitions{{
     {Id::settings,"YOUR INFO / SETTINGS MENU","your",Id::main,{}, {
         {'P',"Change Password",Action::password}, {'G',"Graphics",Action::graphics},
         {'F',"File Transfer",Action::transfer_preference}, {'H',"Hot-Key Mode",Action::hotkey}, {'S',"Scan Preferences",Action::file_settings},
-        {'C',"Change Color",Action::color}, {'N',"Do Not Disturb",Action::chat_dnd},
+        {'C',"Change Color",Action::color}, {'W',"Fullscreen Editor",Action::editor_settings},
+        {'N',"Node Chat Availability",Action::chat_dnd},
         {'L',"Logon / Logoff Notices",Action::chat_notices}, {'E',"Edit Caller Profile",Action::caller_profile},
         {'?',"System Help",Action::help}, {'Q',"Main Menu",Action::open,Id::main}}},
     {Id::file_groups,"FILE GROUPS","fgrp",Id::files,"No File Groups are configured.", {

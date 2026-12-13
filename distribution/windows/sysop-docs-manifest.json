@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "52F130E1B52B24DF1D6FF68004EE1F08F35A9B7D626DFC72A484BF8A9B36EAA8"
+      "sha256": "9EA33C9BE7AB26ACAF9CFB15CD2A9C86B3AED3FF02228617AE915CC0D566BAD7"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "docs/sysop/files-transfers.html",
-      "sha256": "3666E317B0E8DBB9C02D82D39DFBBD5F9B0C5F94FFE955E8D3912C8E67CEC000"
+      "sha256": "99D8EA299B5757321C485BC91919D6F9ADA1F61516E5980ECD1816918F2CA8EF"
     },
     {
       "path": "docs/sysop/freebsd-controls.html",
@@ -78,7 +78,7 @@
     },
     {
       "path": "docs/sysop/messages-mail.html",
-      "sha256": "F0CAF5858748B0EE137F16F824D6317ED5833571F5AA99B2CFF3A8C9E7637C36"
+      "sha256": "946306FB1C574E3DEEEB051ACC137843BBA5E27C489B870DB844A64709B0C7D1"
     },
     {
       "path": "docs/sysop/search.html",

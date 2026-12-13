@@ -68,6 +68,11 @@ public:
     application::StorageStatus set_message_list_deleted(const application::MessageActor&,const application::MessageQueryContext&,
         application::MessageId,bool expected_deleted,bool deleted,application::MessageListDeleteScope expected_scope);
     application::StorageResult<std::vector<application::LocalEcho>> local_echoes(const application::MessageActor&, application::MessageGroupId);
+    application::StorageResult<application::MessageEditorPreferences> editor_preferences(const application::MessageActor& a);
+    application::StorageStatus set_editor_preference(const application::MessageActor& a,unsigned option);
+    application::StorageResult<std::optional<application::SavedMessageDraft>> saved_draft(const application::MessageActor& a);
+    application::StorageStatus save_draft(const application::MessageActor& a,const application::SavedMessageDraft& draft,std::optional<application::Identifier128> expected);
+    application::StorageStatus delete_draft(const application::MessageActor& a,application::Identifier128 expected);
     application::StorageResult<application::ComposeContext> begin_message(const application::MessageActor&, const application::MessageTarget&, std::optional<application::MessageId>);
     application::StorageResult<application::CommittedMessage> commit_message(const application::CommitMessageRequest&);
     application::StorageResult<application::CommittedMessage> reconcile_message(const application::CommitMessageRequest&);

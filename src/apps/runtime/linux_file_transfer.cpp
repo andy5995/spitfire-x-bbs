@@ -16,8 +16,8 @@
 #include <sys/resource.h>
 #if defined(__FreeBSD__)
 #include <sys/capsicum.h>
-#include "sfx_file_helper_hash.hpp"
 #endif
+#include "sfx_file_helper_hash.hpp"
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -31,11 +31,7 @@ namespace app=application;
 namespace host=platform::linux_host;
 using FD=host::FileDescriptor;
 using Direction=file_transfer_detail::Direction;
-#if defined(__FreeBSD__)
-constexpr std::string_view helper_hash=SFX_FREEBSD_FILE_HELPER_SHA256;
-#else
-constexpr std::string_view helper_hash="02991f394251dff2bdee1c5892dfb165df038a126b419e7f246e059d7c8859eb";
-#endif
+constexpr std::string_view helper_hash=SFX_FILE_HELPER_SHA256;
 void require(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 struct stat status(int fd){struct stat s{};require(fstat(fd,&s)==0,"file_transfer_stat");return s;}
 std::string snapshot(int fd,std::size_t limit){

@@ -11,7 +11,8 @@
 #include <thread>
 
 namespace {
-thread_local unsigned performed{},cleaned{},pipe_failures{};
+// Each scenario waits for the downloader to finish before checking totals.
+std::atomic<unsigned> performed{},cleaned{},pipe_failures{};
 void broken_pipe() {
     int descriptors[2]{};
     if(pipe(descriptors)!=0) { ++pipe_failures;return; }
@@ -41,6 +42,7 @@ void exercise(bool blocked,bool already_pending) {
     for(int number=1;number<NSIG;++number)
         require(sigismember(&after,number)==sigismember(&wanted,number),"preserve complete caller mask");
     if(already_pending) drain(SIGPIPE);
+    require(!pending(SIGPIPE),"no extra downloader signals in the caller");
     drain(SIGUSR1);
     require(pthread_sigmask(SIG_SETMASK,&original,nullptr)==0,"restore fixture mask");
 }

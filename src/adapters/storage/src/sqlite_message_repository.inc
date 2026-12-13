@@ -406,6 +406,7 @@ application::StorageResult<std::vector<application::LocalEcho>> SqliteAccountRep
         return rows;
     });
 }
+#include "sqlite_editor_repository.inc"
 application::StorageResult<application::ComposeContext> SqliteAccountRepository::begin_message(const application::MessageActor& caller,const application::MessageTarget& target,std::optional<application::MessageId> parent) {
     return impl_->readers_.read<application::ComposeContext>("begin local message",[caller,target,parent](sqlite3* db) {
         message_detail::ReadSnapshot snapshot(db); return message_detail::begin(db,caller,target,parent);
@@ -428,7 +429,10 @@ application::StorageResult<application::CommittedMessage> SqliteAccountRepositor
         const auto& old=request.context;
         if (current.group_revision!=old.group_revision || current.echo_revision!=old.echo_revision || current.recipient_revision!=old.recipient_revision || current.limits_revision!=old.limits_revision || current.maximum_lines!=old.maximum_lines || current.ftn_configuration_revision!=old.ftn_configuration_revision) return SQLITE_ABORT;
         if(request.original_source && (current.presentation_revision!=old.presentation_revision || current.pipe_colors!=old.pipe_colors))return SQLITE_ABORT;
-        return message_detail::insert_validated_message(db,request,body,derived,now,digest,output);
+        const auto result=message_detail::insert_validated_message(db,request,body,derived,now,digest,output);
+        if(result==SQLITE_OK && request.saved_draft_token)
+            message_detail::remove_saved_draft(db,request.actor.account,*request.saved_draft_token);
+        return result;
     });
 }
 application::StorageResult<application::CommittedMessage> SqliteAccountRepository::reconcile_message(const application::CommitMessageRequest& request) {

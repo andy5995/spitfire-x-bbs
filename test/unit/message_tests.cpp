@@ -4,6 +4,7 @@
 #include "sfx/application/message_presentation.hpp"
 #include "sfx/application/message_storage.hpp"
 #include "sfx/test/terminal_stream_fake.hpp"
+#include "../../src/application/src/message_editor_controls.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -18,6 +19,7 @@ void check(bool condition, const char* message) {
 }
 #include "message_reader_footer_checks.inc"
 #include "message_editor_refresh_checks.inc"
+#include "message_editor_command_checks.inc"
 }
 int main(int argc,char** argv) {
     if(argc==2 && (std::string(argv[1])=="--login-summary-frame" || std::string(argv[1])=="--read-options-frame")){
@@ -34,6 +36,7 @@ int main(int argc,char** argv) {
     try {
         reader_footer_checks();
         editor_refresh_checks();
+        editor_command_checks();
         for(const bool ansi:{false,true}) {
             sfx::test::DeterministicInteractiveByteStreamFake bytes;
             app::StreamCallerTerminal raw(bytes);std::string framing;
@@ -174,9 +177,90 @@ int main(int argc,char** argv) {
         check(frame.find("\x1b[0;37;40m/S")!=std::string::npos,"body and pasted text light gray");
         check(frame.find(static_cast<char>(0xfa))!=std::string::npos && frame.find(static_cast<char>(0xfe))!=std::string::npos,"reference dotted block ruler");
         check(frame.find(" SFXEditor [INS]")!=std::string::npos && frame.find("OVR")==std::string::npos,"persistent Insert footer");
+        const auto divider="\x1b[1;30;40m"+std::string(80,static_cast<char>(0xfa));
+        app::MessageEditorScreen editor_screen;
+        editor.notice("Draft saved.");
+        editor.update_frame("All Callers","Author",editor_screen);
+        check(editor.body_rows()==17 && editor_screen.rows[21].find("Draft saved.")!=std::string::npos &&
+              editor_screen.rows[22]==divider,"Default editor shows feedback above the dotted divider");
+        editor.notice({});
+        editor.update_frame("All Callers","Author",editor_screen);
+        check(editor.body_rows()==18 && editor_screen.rows[22]==divider,"Default editor recovers its body row after feedback");
         editor.apply({app::MessageEditorKey::insert_mode});
         check(editor.frame("All Callers","Author").find(" SFXEditor [OVR]")!=std::string::npos,"mode-only change repaints footer immediately");
         editor.apply({app::MessageEditorKey::insert_mode});
+        app::MessageEditorState ice(20);
+        ice.configure({app::MessageEditorLook::ice,app::MessageEditorControls::sfx},"245m",app::MessageKind::private_local);
+        ice.resize(true,80,25);
+        ice.notice("Draft saved.");
+        app::MessageEditorScreen ice_screen;
+        ice.update_frame("Recipient","Caller",ice_screen);
+        check(ice_screen.rows[0].find("LOCAL MAIL")!=std::string::npos &&
+              ice_screen.rows[2].find("245m")!=std::string::npos &&
+              ice_screen.rows[3].find(" INS ")!=std::string::npos,"Ice artwork shows message type, time left and live insert mode");
+        check(ice_screen.rows[22].find("Draft saved.")!=std::string::npos &&
+              ice_screen.rows[23].find("Spitfire-X BBS")!=std::string::npos &&
+              ice_screen.rows[24].find("^Z Send")!=std::string::npos,"Ice footer keeps the artwork and the caller's selected shortcuts during feedback");
+        ice.resize(true,80,12);
+        ice.update_frame("Recipient","Caller",ice_screen);
+        check(ice.body_rows()==8 && ice_screen.rows.front().find("Recipient")!=std::string::npos &&
+              ice_screen.rows.back().find("^Z Send")!=std::string::npos,"compact Ice keeps its blue header and shortcut row");
+        app::MessageEditorState mystic(20);
+        mystic.configure({app::MessageEditorLook::mystic,app::MessageEditorControls::sfx},{});
+        mystic.resize(true,80,25);
+        mystic.draft().set_subject("Typing colors");
+        check(mystic.insert_data("ABCabc123!?$#")==V::valid,"Mystic body accepts plain text");
+        app::MessageEditorScreen mystic_screen;
+        mystic.update_frame("Recipient","Caller",mystic_screen);
+        check(mystic_screen.rows[0].find("\x1b[1;37;44m Spitfire-X Message Editor")==0 &&
+              mystic_screen.rows[3].find("\x1b[1;34;40m")!=std::string::npos &&
+              mystic_screen.rows[24].find("Esc Actions")!=std::string::npos,"Mystic has the SFX title, blue divider, and SFX shortcuts");
+        check(mystic_screen.rows[4].find("\x1b[1;37;40mABC\x1b[0;37;40mabc\x1b[1;36;40m123\x1b[1;30;40m!?$#")!=std::string::npos &&
+              mystic.draft().body().rows.front()=="ABCabc123!?$#","Mystic colors the screen and keeps the message plain");
+        check(mystic.update_frame("Recipient","Caller",mystic_screen).empty(),"unchanged Mystic frame emits no bytes");
+        mystic.highlight(std::pair<std::size_t,std::size_t>{3,6});
+        mystic.update_frame("Recipient","Caller",mystic_screen);
+        check(mystic_screen.rows[4].find("\x1b[1;35;40mabc\x1b[1;36;40m123")!=std::string::npos,
+              "Mystic spell-check highlighting takes precedence over typing colors");
+        mystic.resize(true,80,12);
+        mystic.update_frame("Recipient","Caller",mystic_screen);
+        check(mystic.body_rows()==8 && mystic_screen.rows[0].find("Recipient")!=std::string::npos &&
+              mystic_screen.rows[2].find("ABC")!=std::string::npos,"compact Mystic keeps both metadata rows and the colored message");
+        std::vector<std::string> nano_rows;
+        for(const auto look:{app::MessageEditorLook::sfx,app::MessageEditorLook::ice,app::MessageEditorLook::mystic}){
+            app::MessageEditorState nano(20);
+            nano.configure({look,app::MessageEditorControls::nano},"245m");
+            nano.resize(true,80,12);
+            nano.draft().set_subject("Weekend plans");
+            nano.insert_data("First body line");
+            nano.notice("Draft saved.");
+            app::MessageEditorScreen screen;
+            nano.update_frame("Recipient","Caller",screen);
+            check(nano.body_rows()==8 && screen.rows[0].find("\x1b[0;30;47m SFX Nano")==0 &&
+                  screen.rows[0].find("Subject: Weekend plans")!=std::string::npos &&
+                  screen.rows[1].find("First body line")!=std::string::npos,"Nano uses one plain title row on a short screen");
+            check(screen.rows[9].find("[ Draft saved. ]")!=std::string::npos &&
+                  screen.rows[10].find("\x1b[0;30;47m^O\x1b[0;37;40m Send")!=std::string::npos &&
+                  screen.rows[11].find("\x1b[0;30;47m^T\x1b[0;37;40m Actions")!=std::string::npos,
+                  "Nano puts notices above two rows of highlighted keys");
+            if(nano_rows.empty())nano_rows=screen.rows;
+            else check(nano_rows==screen.rows,"Nano uses the same screen for every saved Look");
+        }
+        app::MessageEditorState vi(20);
+        vi.configure({app::MessageEditorLook::mystic,app::MessageEditorControls::vi},"245m");
+        vi.resize(true,80,12);
+        check(vi.replace_text("First line\n",11)==V::valid,"Vi holds an empty last logical line");
+        app::MessageEditorScreen vi_screen;
+        vi.update_frame("Recipient","Caller",vi_screen);
+        check(vi.body_rows()==10 && vi_screen.rows[0].find("First line")!=std::string::npos &&
+              vi_screen.rows[1].find('~')==std::string::npos && vi_screen.rows[2].find("\x1b[1;34;40m~")==0,
+              "Vi shows blue tildes after the last real row");
+        check(vi_screen.rows[10].find("Ln 2, Col 1   All")!=std::string::npos &&
+              vi_screen.rows[11].find(":w/:wq Send")!=std::string::npos,"Vi shows logical location and its Send keys");
+        vi.editor_mode("INSERT");
+        vi.update_frame("Recipient","Caller",vi_screen);
+        check(vi_screen.rows[10].find("-- INSERT --")!=std::string::npos &&
+              vi_screen.rows[11].find("Esc Normal")!=std::string::npos,"Vi footer follows Insert mode");
         app::MessageEditorState deletion(10);deletion.insert_data("one\n\n\ntwo\n");
         deletion.apply({app::MessageEditorKey::up});deletion.apply({app::MessageEditorKey::up});deletion.apply({app::MessageEditorKey::home});
         deletion.apply({app::MessageEditorKey::erase});

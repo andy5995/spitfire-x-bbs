@@ -155,6 +155,19 @@ struct MessageSource {
     std::uint8_t profile{1};
     std::string bytes;
 };
+enum class MessageEditorLook : std::uint8_t { sfx, ice, mystic };
+enum class MessageEditorControls : std::uint8_t { sfx, nano, vi };
+struct MessageEditorPreferences {
+    MessageEditorLook look{};
+    MessageEditorControls controls{};
+};
+struct SavedMessageDraft {
+    Identifier128 token;
+    MessageTarget target;
+    std::optional<MessageId> parent;
+    std::string to, subject, body;
+};
+
 struct CommitMessageRequest {
     MessageActor actor;
     Identifier128 operation;
@@ -163,6 +176,7 @@ struct CommitMessageRequest {
     // Internal source variant. ESC never passes through the plain body model.
     // Absent preserves the accepted v1 commit fingerprint byte-for-byte.
     std::optional<MessageSource> original_source{};
+    std::optional<Identifier128> saved_draft_token{};
 };
 struct CommitSourceMessageRequest {
     MessageActor actor;

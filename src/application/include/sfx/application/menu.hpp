@@ -18,7 +18,7 @@ enum class MenuAction : std::uint8_t {
     open, help, goodbye, unavailable, online, password, graphics, hotkey, color, transfer_preference,
     caller_profile, caller_directory, locate_caller, other_boards, system_information, quick_goodbye,
     message_change, message_read, message_browse, message_addressed, message_enter,
-    message_personal, message_settings, message_search, comment_sysop,
+    message_personal, message_settings, message_search, message_draft, editor_settings, comment_sysop,
     qwk_download, qwk_upload, qwk_settings, qwk_pointers,
     file_change, file_list, file_new, file_find, file_search, file_read, file_archive,
     file_download_add, file_upload_add, file_upload_view, file_download_view, file_both_view,

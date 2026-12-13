@@ -33,20 +33,20 @@
       "sha256": "e03176ad37ef66e76a805cdfab7376ad447a2681d2c6fe2be42d822a350f2d2a"
     },
     "msg.ans": {
-      "bytes": 1384,
-      "sha256": "1ea838196620296546a0e46997dbb222909051809110a21aa7fe2db9e7b5907e"
+      "bytes": 1504,
+      "sha256": "a0ed9ba270b35b44cd3f3ebe357d8669aef6bbbd1f77b8df86d762eac6ba2c7a"
     },
     "msg.asc": {
-      "bytes": 871,
-      "sha256": "a529acc3bdeb7691845aa98a6d0c7cecddc9a56c972cf1c577dc67e5e77b4078"
+      "bytes": 950,
+      "sha256": "ecb8b327e6019d0af2027f79c8ee98b32274029fdd6235ae7294b5bf1dc6f2a6"
     },
     "your.ans": {
-      "bytes": 1377,
-      "sha256": "d4498973b45191b9c013124626a0cb01d499446be57cf0f5c828a1ddd89f1c4d"
+      "bytes": 1386,
+      "sha256": "cbdeba8615209e5be1ce7ce551e313c58c3ab3c48443c5d35f16d601f9dc0f02"
     },
     "your.asc": {
       "bytes": 818,
-      "sha256": "47eefa1213bba889119b3bfc4b9d7c38b4165454a3fa36b159c3ef339f7ce154"
+      "sha256": "76e74d4ecce52e501a67c6869ab8397a307147b60917b985761b75c1505c9748"
     },
     "chat.ans": {
       "bytes": 985,
@@ -119,6 +119,14 @@
     "SFX-Stock-Graphics-Artwork.zip": {
       "bytes": 681455,
       "sha256": "9373595381b30178a14109eda99bf286e3b2ef04bbc62141d347dc61d27ce5cc"
+    },
+    "taglines.txt": {
+      "bytes": 10545,
+      "sha256": "166b5581eb49a289d8ced9be75f095780b5c6d991dc136a2b67b3e497d429f8a"
+    },
+    "spelling-us.txt": {
+      "bytes": 1095279,
+      "sha256": "674f9ef195619dd685e6a95444679aed845936a1eb402e912964187bd2ae6501"
     }
   }
 }

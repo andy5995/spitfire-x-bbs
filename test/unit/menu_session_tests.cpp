@@ -199,7 +199,7 @@ int main(){try {
                 check(row.text.size()<=40,"help wraps at terminal width");
         }
     }
-    check(topics==87,"Help includes the Library Vault and QWK menu commands");
+    check(topics==89,"Help includes Fullscreen Editor and Review Draft");
     Fixture chat_settings("Y\rN\rL\rQ\r/G\r",true);check(app::run_menu_session(chat_settings.ports)&&chat_settings.actions==2,"DND and notice keys dispatch their operations");
     Fixture page_sysop("P\r/G\r",true);check(app::run_menu_session(page_sysop.ports)&&page_sysop.actions==1,"Page Sysop key reaches its action handler");
     Fixture help_ack("?\rMZ\r/G\r",true);
@@ -313,7 +313,9 @@ int main(){try {
         check(app::run_menu_session(transfer_spacing.ports),"beta6 protocol spacing session returns normally");
         const auto text=visible(transfer_spacing.output);
         check(text.find("Unavailable protocols are never substituted.")==text.npos,"protocol explanatory sentence removed without a selection change");
-        check(text.find("Current: Select at time of transfer\r\n\r\n1. XMODEM")!=text.npos&&text.find("5. Select at time of transfer\r\n\r\nChoose 1-5")!=text.npos,"protocol current and choice prompt each have their requested blank row");
+        check(text.find("Current: Select at time of transfer\r\n\r\n[1] XMODEM")!=text.npos &&
+            text.find("[4] ZMODEM\r\n\r\n[5] Select at time of transfer\r\n\r\nChoose 1-5")!=text.npos,
+            "protocol choices and prompt have the requested spacing");
         Fixture color_spacing("Y\rC\rQ\rQ\r/G\r",ansi);
         check(app::run_menu_session(color_spacing.ports),"beta6 color spacing session returns normally");
         if(ansi)check(color_spacing.output.find("\x1b[19;1H")!=text.npos&&color_spacing.output.find("\x1b[20;1H")!=text.npos,"ANSI color picker reserves blank physical row before lightbars");

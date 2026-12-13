@@ -202,6 +202,11 @@ public:
         return account_repository_.set_message_list_deleted(actor,query,message,expected,deleted,scope);
     }
     application::StorageResult<std::vector<application::LocalEcho>> local_echoes(const application::MessageActor& a, application::MessageGroupId g) { return account_repository_.local_echoes(a,g); }
+    application::StorageResult<application::MessageEditorPreferences> editor_preferences(const application::MessageActor& a) { return account_repository_.editor_preferences(a); }
+    application::StorageStatus set_editor_preference(const application::MessageActor& a,unsigned option) { return account_repository_.set_editor_preference(a,option); }
+    application::StorageResult<std::optional<application::SavedMessageDraft>> saved_draft(const application::MessageActor& a) { return account_repository_.saved_draft(a); }
+    application::StorageStatus save_draft(const application::MessageActor& a,const application::SavedMessageDraft& draft,std::optional<application::Identifier128> expected) { return account_repository_.save_draft(a,draft,expected); }
+    application::StorageStatus delete_draft(const application::MessageActor& a,application::Identifier128 expected) { return account_repository_.delete_draft(a,expected); }
     application::StorageResult<application::ComposeContext> begin_message(const application::MessageActor& a,const application::MessageTarget& t,std::optional<application::MessageId> p) { return account_repository_.begin_message(a,t,p); }
     application::StorageResult<application::CommittedMessage> commit_message(const application::CommitMessageRequest& r) { return account_repository_.commit_message(r); }
     application::StorageResult<application::CommittedMessage> reconcile_message(const application::CommitMessageRequest& r) { return account_repository_.reconcile_message(r); }
@@ -617,6 +622,11 @@ application::StorageStatus SqliteStorage::set_message_list_deleted(const applica
     return impl_->set_message_list_deleted(actor,query,message,expected,deleted,scope);
 }
 application::StorageResult<std::vector<application::LocalEcho>> SqliteStorage::local_echoes(const application::MessageActor& a, application::MessageGroupId g) { return impl_->local_echoes(a,g); }
+application::StorageResult<application::MessageEditorPreferences> SqliteStorage::editor_preferences(const application::MessageActor& a) { return impl_->editor_preferences(a); }
+application::StorageStatus SqliteStorage::set_editor_preference(const application::MessageActor& a,unsigned option) { return impl_->set_editor_preference(a,option); }
+application::StorageResult<std::optional<application::SavedMessageDraft>> SqliteStorage::saved_draft(const application::MessageActor& a) { return impl_->saved_draft(a); }
+application::StorageStatus SqliteStorage::save_draft(const application::MessageActor& a,const application::SavedMessageDraft& draft,std::optional<application::Identifier128> expected) { return impl_->save_draft(a,draft,expected); }
+application::StorageStatus SqliteStorage::delete_draft(const application::MessageActor& a,application::Identifier128 expected) { return impl_->delete_draft(a,expected); }
 application::StorageResult<application::ComposeContext> SqliteStorage::begin_message(const application::MessageActor& a,const application::MessageTarget& t,std::optional<application::MessageId> p) { return impl_->begin_message(a,t,p); }
 application::StorageResult<application::CommittedMessage> SqliteStorage::commit_message(const application::CommitMessageRequest& r) { return impl_->commit_message(r); }
 application::StorageResult<application::CommittedMessage> SqliteStorage::reconcile_message(const application::CommitMessageRequest& r) { return impl_->reconcile_message(r); }

@@ -1478,7 +1478,10 @@ int zmodem_recv_header_raw(zmodem_t* zm)
 			break;
 		case ZFILE:
 			if (zm->sfx_message) {
-				if (++zm->sfx_attempted > (zm->sfx_files?zm->sfx_offer_limit:1)) {
+				/* Keep the raw offer-frame limit independent of the file receipt. */
+				unsigned* offers = zm->sfx_files && !zm->sfx_packet_send
+				                   ? &zm->sfx_offer_frames : &zm->sfx_attempted;
+				if (++*offers > (zm->sfx_files ? zm->sfx_offer_limit : 1)) {
 					sfx_fail(zm, SFX_EXTRA_FILE);
 					return ABORTED;
 				}
@@ -2466,7 +2469,12 @@ void zmodem_parse_zfile_subpacket(zmodem_t* zm)
 	int   mode = 0;
 	long  serial = -1L;
 	ulong tmptime;
-	if (zm->sfx_message) { sfx_zfile(zm); return; }
+	if (zm->sfx_message) {
+		if (zm->sfx_files && !zm->sfx_packet_send)
+			++zm->sfx_attempted;
+		sfx_zfile(zm);
+		return;
+	}
 
 	SAFECOPY(zm->current_file_name, getfname((char*)zm->rx_data_subpacket));
 
@@ -2504,6 +2512,17 @@ BOOL zmodem_waits_for_ack(int type)
 	return type == ZCRCW;
 }
 
+/* Retain only the accepted offer while waiting for the first data header. */
+struct sfx_file_offer_snapshot {
+	BYTE header[ZMAXHLEN];
+	BYTE metadata[sizeof(((zmodem_t*)0)->rx_data_subpacket)];
+	int header_len;
+	unsigned metadata_len;
+};
+
+static int zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type,
+                                  struct sfx_file_offer_snapshot* offer);
+
 /*
  * receive file data until the end of the file or until something goes wrong.
  * returns error count (non-zero does not mean failure).
@@ -2515,6 +2534,14 @@ unsigned zmodem_recv_file_data(zmodem_t* zm, FILE* fp, int64_t offset)
 	unsigned errors = 0;
 	off_t    pos = (off_t)offset;
 	off_t    error_pos = -1;            /* file position of the last error */
+	struct sfx_file_offer_snapshot offer;
+	offer.header_len = 0;
+	if (zm->sfx_message && zm->sfx_files && offset == 0) {
+		offer.header_len = zm->rxd_header_len;
+		offer.metadata_len = zm->rx_data_subpacket_len;
+		memcpy(offer.header, zm->rxd_header, offer.header_len);
+		memcpy(offer.metadata, zm->rx_data_subpacket, offer.metadata_len);
+	}
 
 	zm->current_file_pos = pos;
 	zm->transfer_start_pos = offset;
@@ -2551,7 +2578,7 @@ unsigned zmodem_recv_file_data(zmodem_t* zm, FILE* fp, int64_t offset)
 			break;
 		}
 
-		int result = zmodem_recv_file_frame(zm, fp, &type);
+		int result = zmodem_recv_file_frame(zm, fp, &type, &offer);
 		if (zm->sfx_message && zm->sfx_failure) break;
 		pos = ftello(fp);
 		if (pos > error_pos)
@@ -2590,7 +2617,8 @@ unsigned zmodem_recv_file_data(zmodem_t* zm, FILE* fp, int64_t offset)
 }
 
 
-int zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type)
+static int zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type,
+                                  struct sfx_file_offer_snapshot* offer)
 {
 	int      result;
 	unsigned attempt;
@@ -2605,6 +2633,19 @@ int zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type)
 			return TIMEOUT;
 		result = zmodem_recv_header(zm);
 		switch (result) {
+			case ZFILE:
+				if (!zm->sfx_message || !zm->sfx_files)
+					break;
+				/* A sender can repeat the same offer while its first ZRPOS
+				 * is in flight. Only that exact pre-data retry is redundant. */
+				if (!offer->header_len || offer->header_len != zm->rxd_header_len
+				    || offer->metadata_len != zm->rx_data_subpacket_len
+				    || memcmp(offer->header, zm->rxd_header, offer->header_len)
+				    || memcmp(offer->metadata, zm->rx_data_subpacket, offer->metadata_len)) {
+					sfx_fail(zm, SFX_PROTOCOL);
+					return ABORTED;
+				}
+				continue;
 			case ZEOF:
 				/* ZMODEM.DOC:
 				   If the receiver has not received all the bytes of the file,
@@ -2623,8 +2664,10 @@ int zmodem_recv_file_frame(zmodem_t* zm, FILE* fp, int* type)
 		if (is_cancelled(zm) || !is_connected(zm))
 			return ZCAN;
 
-		if (result == ZDATA)
+		if (result == ZDATA) {
+			offer->header_len = 0;
 			break;
+		}
 
 		lprintf(zm, LOG_WARNING, "%lu Received %s instead of ZDATA frame", (ulong)ftello(fp), frame_desc(result));
 	}

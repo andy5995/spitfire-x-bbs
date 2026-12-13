@@ -62,6 +62,8 @@ target_include_directories(sfx_botgate_https PUBLIC src/apps/runtime PRIVATE "${
 target_link_libraries(sfx_botgate_https PRIVATE CURL::libcurl_static OpenSSL::SSL)
 if(WIN32)
     target_compile_definitions(sfx_botgate_https PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    target_link_libraries(sfx_botgate_https PRIVATE Threads::Threads)
 endif()
 sfx_configure_portable_target(sfx_botgate_https)
 add_library(sfx_update_alerts STATIC src/apps/runtime/update_alerts.cpp)
