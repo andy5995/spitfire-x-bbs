@@ -32,7 +32,7 @@ $env:VSLANG='1033'
 $helperProfiles=@(
     @{name='Message';source='research/architecture/section8b-helper-empty-batch';target='build/section8b-helper-empty-batch/b5/sexyz.exe';hash='F6C7E6079AA68F3C10A902A8CC90257C8F0BA158FCEEC76EDA0C9E2CBB7DFB91';guard='EnsureMessageHelper.ps1'},
     @{name='Packet';source='research/architecture/rc10-packet-helper';target='build/rc10-helper-packet/b5/SFXQWKTransfer.exe';hash='D813790C72BA1EDDA5F2E920719798E05A0DF4D722C2E557A32A1678C800F998';guard='EnsurePacketHelper.ps1'},
-    @{name='File';source='research/architecture/section10-file-helper';target='build/section10-helper-file/b5/SFXFileTransfer.exe';hash='8B87D172E85FE23AA792A984E69DC305292A74D125F7414B7607218B487479A4';guard='EnsureFileHelper.ps1'}
+    @{name='File';source='research/architecture/section10-file-helper';target='build/section10-helper-file/b5/SFXFileTransfer.exe';hash='BD004A314BB5325EDE342C0623EA121B9D435C9F2E10DA818C349FFAC3B7CE61';guard='EnsureFileHelper.ps1'}
 )
 $names=@('sexyz','xmodem','zmodem','ringbuf','nopen','date_str','telnet','crc16','crc32','datewrap','dirwrap','filewrap','genwrap','ini_file','netwrap','os_info','sockwrap','str_list','threadwrap','xpdatetime','xpevent','xpprintf')
 foreach($helperProfile in $helperProfiles){

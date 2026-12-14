@@ -41,8 +41,8 @@ bool use_key_stream(int fd, const char* mode, KeyStreamOperation operation,
         close(duplicate);
         return false;
     }
-    const int result = operation(stream, password, nullptr);
-    return std::fclose(stream) == 0 && result == 0;
+    // The adapter closes this stream. The original descriptor stays with the caller.
+    return operation(stream, password, nullptr) == 0;
 }
 }
 

@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "DFF872AD00C0E2FAEC6F4B7EE4715351A86556B7FFDBB8BB72FDC72316BE5DD8"
+      "sha256": "993B209B0F505CBBC69F9284FADC0091B8A9FF4F928DCA877E1F2B1E0B3BB408"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "docs/sysop/files-transfers.html",
-      "sha256": "99D8EA299B5757321C485BC91919D6F9ADA1F61516E5980ECD1816918F2CA8EF"
+      "sha256": "CBCFBE59D62CC751C1DD07E4C45B46B162421F21D956D18FF511BA2E70950D9F"
     },
     {
       "path": "docs/sysop/freebsd-controls.html",
@@ -86,7 +86,7 @@
     },
     {
       "path": "docs/sysop/thanks-to.html",
-      "sha256": "D697D59817E566E512E1699AB1131CA562D271F3CD4FAA56A91ACA2BC83A6BE5"
+      "sha256": "CE8E2BF5568C6CD1276C341A8792A1399E5970972FBA03E8432F8FE82D767709"
     },
     {
       "path": "docs/sysop/updates-help.html",

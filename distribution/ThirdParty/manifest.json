@@ -28,17 +28,17 @@
     {
       "path": "distribution/ThirdParty/notices/DeuceSSH-LICENSE.md",
       "destination": "Docs/ThirdParty/notices/DeuceSSH-LICENSE.md",
-      "sha256": "4C49C42C4A033D156247F8073AAACF7E76C174EE8D8C24CBB31BC4EF81097411"
+      "sha256": "0357E01FE9FF990BC864BDCCC3ADE41F3DC58BE55B37F4FCEA669F1B7028C148"
     },
     {
       "path": "distribution/ThirdParty/notices/DeuceSSH-PROVENANCE.md",
       "destination": "Docs/ThirdParty/notices/DeuceSSH-PROVENANCE.md",
-      "sha256": "DA927EB7FFB253C4A8A25D7DCDDE4A0C0812553A23E6D8E7FA8DC179CB0C444E"
+      "sha256": "475EFEF083A8F3A4CDE3E42995F8FB66A0C8750F836385ED428DD687D71D5FF0"
     },
     {
       "path": "distribution/ThirdParty/notices/General-File-Helper-NOTICES.md",
       "destination": "Docs/ThirdParty/notices/General-File-Helper-NOTICES.md",
-      "sha256": "2E4E3617422E91DB3D22C50414DADD4792AE74664BB86A6905E5C7F163579327"
+      "sha256": "70A8FDA91B223D8FBDE5C904BD6426442F1676124D83EB5D44AC15CF3D874BD2"
     },
     {
       "path": "distribution/ThirdParty/notices/Mozilla-CA-LICENSE.txt",

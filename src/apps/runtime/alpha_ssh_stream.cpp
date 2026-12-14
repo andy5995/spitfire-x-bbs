@@ -242,7 +242,7 @@ struct AlphaSshStream::Impl {
         shutdown(self.socket, self.denial_only ? net::shutdown_send : net::shutdown_both);
     }
     static int password(const uint8_t* user, size_t user_size, const uint8_t* secret,
-        size_t secret_size, uint8_t**, size_t*, void* data) noexcept {
+        size_t secret_size, dssh_bytes_result*, void* data) noexcept {
         auto& self = *static_cast<Impl*>(data);
         if (!self.login || !user || !secret || self.stopping.load()) return DSSH_AUTH_DISCONNECT;
         const auto result = self.login->authenticate(
@@ -269,14 +269,6 @@ struct AlphaSshStream::Impl {
             resized({static_cast<std::uint16_t>(cols), static_cast<std::uint16_t>(rows)});
         }
     }
-    static bool receive_allowed(void* data) noexcept {
-        const auto& self = *static_cast<Impl*>(data);
-        const auto now = net::monotonic_millis();
-        const auto setup = self.setup_deadline.load();
-        const auto binary = self.binary_deadline.load();
-        return !self.stopping.load() && (!setup || now < setup) &&
-            (!binary || now < binary);
-    }
     static int shell(dssh_channel, const dssh_chan_params* params,
         dssh_chan_accept_result* result, void* data) noexcept {
         try {
@@ -284,14 +276,9 @@ struct AlphaSshStream::Impl {
             if (self.stopping.load()) return DSSH_ERROR_REJECTED;
             result->zc_cb = nullptr;
             result->zc_cbdata = nullptr;
-            // Credit is separate from storage: the library keeps two fixed
-            // 64 KiB rings and bounds the retained packet wait. This is a
-            // connection policy; advertised credit cannot be revoked when
-            // a transfer exits. Existing binary NODELAY restoration stays.
-            result->max_window = 16777216;
-            result->bounded_receive = true;
-            result->receive_allowed = Impl::receive_allowed;
-            result->receive_allowed_data = &self;
+            // The peer can spend the entire receive window on either stream.
+            // Budget one 64 KiB ring per stream and let DeuceSSH replenish credit.
+            result->max_window = 64U * 1024U;
             if (params && (params->flags & DSSH_PARAM_HAS_PTY)) {
                 self.dimensions(params->cols, params->rows);
                 if (params->term) {
@@ -513,7 +500,7 @@ application::InteractiveStreamWriteResult AlphaSshStream::write_polled(std::stri
         const int ready = impl_->poll(DSSH_POLL_WRITE,ready_only?0:100);
         if (ready < 0) return {Outcome::failed, 0};
         if (!(ready & DSSH_POLL_WRITE)) {if(message_binary_mode_||ready_only)return {Outcome::timed_out,0};continue;}
-        const auto written = (ready_only?dssh_chan_write_ready:dssh_chan_write)(impl_->channel, 0,
+        const auto written = dssh_chan_write(impl_->channel, 0,
             reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
         if (written == DSSH_ERROR_NOMORE) {if(message_binary_mode_||ready_only)return {Outcome::timed_out,0};continue;}
         if (written <= 0) return {Outcome::disconnected, 0};

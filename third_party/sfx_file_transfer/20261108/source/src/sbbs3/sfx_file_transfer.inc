@@ -233,7 +233,7 @@ static int sfx_file_transfer_main(int argc,char** argv,BOOL sending)
     strict.sfx_message=TRUE;strict.sfx_files=TRUE;strict.sfx_packet_send=sending;
     strict.sfx_offer_limit=SFX_FILE_COUNT;strict.sfx_file_offer=sfx_file_offer;strict.sfx_write_allowed=sfx_file_space;
     strict.max_file_size=SFX_FILE_MAX;strict.max_errors=8;strict.recv_timeout=10;strict.send_timeout=2;strict.escape_telnet_iac=FALSE;
-    strict.max_window_size=16384;strict.target_window_size=0;
+    strict.max_window_size=32768;strict.target_window_size=0;
     /* A finite receive frame lets senders respect the bounded decoded/SSH
        pipeline instead of interpreting transient SSH window pressure as EOF.
        8 KiB payload remains below half the 64 KiB SSH window even with every

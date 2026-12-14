@@ -1,5 +1,9 @@
 # Strict helper review source — notices and lineage
 
+## December 13, 2026 ZMODEM download window
+
+The general-file sender uses a fixed 32 KiB ZMODEM acknowledgement window. The receive advertisement remains 8 KiB. The general-file helper runs as a separate GPL-licensed process. The earlier notices below record its lineage.
+
 ## October 21, 2026 YMODEM-G upload startup correction
 
 The general-file G receiver now repeats its G request, within the existing
