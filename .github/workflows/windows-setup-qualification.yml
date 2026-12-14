@@ -10,6 +10,7 @@ on:
       - 'src/apps/setup/**'
       - 'cmake/GenerateSysopDocs.cmake'
       - 'cmake/GenerateSetupPayload.cmake'
+      - 'third_party/sfx_file_transfer/20261108/windows-x86-qualified-inputs.zip'
   workflow_dispatch:
 
 concurrency:
@@ -52,6 +53,14 @@ jobs:
           $overlay = Join-Path $env:RUNNER_TEMP 'pr-source.zip'
           git archive --format=zip "--output=$overlay" HEAD
           Expand-Archive -LiteralPath $overlay -DestinationPath $source -Force
+
+          # The b7 source bundle supplies the other qualified companion files.
+          # Overlay the current file helper before the normal CMake checks.
+          $fileHelper = Join-Path $source 'third_party/sfx_file_transfer/20261108/windows-x86-qualified-inputs.zip'
+          if ((Get-FileHash -LiteralPath $fileHelper -Algorithm SHA256).Hash -ne '6B5586EFAE409914BD0CC8009609C7A74E059989E1104F59FF8130ADE60A0D92') {
+            throw 'Windows file helper overlay checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $fileHelper -DestinationPath $source -Force
           "SFX_SETUP_SOURCE=$source" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
           "SFX_SETUP_COMMIT=$(git rev-parse HEAD)" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Configure native Windows x86 Setup
