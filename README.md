@@ -1,6 +1,6 @@
 # Spitfire-X BBS
 
-Spitfire-X is a bulletin board system for Windows, Linux, and FreeBSD, inspired by Mike Woltzâ€™s original SPITFIRE BBS. It supports Telnet and SSH, messages, file transfers, FTN networking, QWK offline mail, and native Doors. DOS Doors are supported on Windows, Linux, and FreeBSD. Compatible terminals can display BIG and IGS artwork.
+Spitfire-X is a bulletin board system for Windows, Linux, and FreeBSD, inspired by Mike Woltz’s original SPITFIRE BBS. It supports Telnet and SSH, messages, file transfers, FTN networking, QWK offline mail, and native Doors. DOS Doors are supported on Windows, Linux, and FreeBSD. Compatible terminals can display BIG and IGS artwork.
 
 ## Download the public beta
 
@@ -20,11 +20,11 @@ Use the matching source archive and the pinned inputs in the [Windows and Linux 
 
 ## Features
 
-- **Caller graphics** â€” Choose ANSI, ASCII, IGS, BIG, or APC. Enter at login selects ANSI. On all three platforms, use the number shown for your format. [Display formats and artwork](docs/sysop/customization-reference.html#files)
-- **Library Vault** â€” Browse text, BIG, IGS, and image artwork. Compatible terminals can open JPEG XL directly. [Library Vault guide](docs/sysop/customization-reference.html#library-vault)
-- **Door games** â€” Run native and DOS Doors, and import setup settings for supported DOS games. The bundled SFX Guess r2 offers ANSI, BIG, and 256-color DDO F/X with sound, themes, and mouse controls on compatible terminals. [Door setup](docs/sysop/doors.html)
-- **Finger** â€” Query whoâ€™s online, board statistics, and the SFX version from a Finger client. The service is off by default and supports a configurable TCP port. [Finger setup](docs/sysop/get-ready.html#finger)
-- **Update checks** â€” Use **Help > Check for updates** in the desktop or browser Control Panel to look for public releases, including betas. [Update help](docs/sysop/updates-help.html)
+- **Caller graphics** — Choose ANSI, ASCII, IGS, BIG, or APC. Enter at login selects ANSI. On all three platforms, use the number shown for your format. [Display formats and artwork](docs/sysop/customization-reference.html#files)
+- **Library Vault** — Browse text, BIG, IGS, and image artwork. Compatible terminals can open JPEG XL directly. [Library Vault guide](docs/sysop/customization-reference.html#library-vault)
+- **Door games** — Run native and DOS Doors, and import setup settings for supported DOS games. The bundled SFX Guess r2 offers ANSI, BIG, and 256-color DDO F/X with sound, themes, and mouse controls on compatible terminals. [Door setup](docs/sysop/doors.html)
+- **Finger** — Query who’s online, board statistics, and the SFX version from a Finger client. The service is off by default and supports a configurable TCP port. [Finger setup](docs/sysop/get-ready.html#finger)
+- **Update checks** — Use **Help > Check for updates** in the desktop or browser Control Panel to look for public releases, including betas. [Update help](docs/sysop/updates-help.html)
 
 Optional SFX Doors and their installation guides are listed in the [Door catalog](doors/README.md).
 
