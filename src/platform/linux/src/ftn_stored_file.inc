@@ -1,4 +1,4 @@
-// Included by ftn_stored_scan.cpp, which supplies app, require and same_object (unix_native.hpp).
+// Included by ftn_stored_scan.cpp.
 // Only constructed after a parsed unsent Local/FileAttach request matches an
 // enabled owner-configured per-network source and an owned origin. Transport
 // spool directories are excluded before reaching this code.
