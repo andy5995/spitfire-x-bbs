@@ -219,6 +219,7 @@ std::string options(const FileListPage& page,bool ansi){
     if(page.tag)add('T',"Tag");
     if(page.sort)add('S',"Sort");
     if(page.jump)add('J',"Find");
+    if(ansi&&page.sysop_delete&&!page.rows.empty())add('D',"Delete");
     if(page.numbered||!ansi){if(page.previous)add('P',"Previous");if(page.next)add('N',"Next");}add('Q',"Return");if(!page.numbered)result+=ansi?"  \x1b[0;37;40m[\x1b[1;37;40mCR\x1b[0;37;40m] View file":"  [CR] View file";return result;
 }
 FileListChoice plain(const FileListPorts& p,const FileListPage& page,std::size_t& selected){
@@ -333,6 +334,7 @@ FileListChoice choose_file_row(const FileListPorts& p,const FileListPage& page,s
         if(event.key==MessageEditorKey::text){
             auto c=static_cast<char>(event.byte);if(c>='0'&&c<='9'){if(page.numbered&&digits.size()<6)digits+=c;continue;}
             if(c>='a'&&c<='z')c=static_cast<char>(c-32);
+            if(c=='D'&&page.sysop_delete&&!page.rows.empty())return finish(row_choice(page,selected,FileListAction::sysop_delete));
             const auto choice=command(page,c,selected);if(choice.action!=FileListAction::failed)return finish(choice);
         }else if(event.key==MessageEditorKey::backspace){if(!digits.empty())digits.pop_back();}
         else {digits.clear();switch(event.key){

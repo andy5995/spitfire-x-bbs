@@ -146,6 +146,7 @@ bool FileCallerSession::browse(FileQuery query,std::vector<FileAreaId> scan_area
             return_selection.reset();
         }
         FileListPage display;display.numbered=false;display.previous=!history.empty();display.next=page.next.has_value();display.tag=display.sort=display.jump=true;display.notice=feedback;
+        display.sysop_delete=p_.sysop_remove_file&&p_.sysop_file_access&&p_.sysop_file_access();
         if(query.scope==FileSearchScope::area){const auto a=area(query.area);const auto g=a?group(a->group):nullptr;if(!a||!g)return say("File Area unavailable.");if(!a->permissions.uploads_enabled)display.notice="Read/Download Only. "+feedback;}
         // Common 8.3 names use the owner's compact columns. Longer names keep
         // the former 24-cell allowance; unusually large sizes never collide.
@@ -172,6 +173,33 @@ bool FileCallerSession::browse(FileQuery query,std::vector<FileAreaId> scan_area
         if(choice.action==FileListAction::previous){if(!history.empty()){cursor=history.back();history.pop_back();selected=0;}continue;}
         if(choice.action==FileListAction::sort){if(!options({{'F',"Filename"},{'N',"Newest"},{'O',"Oldest"},{'S',"Size"},{'D',"Downloads"},{'Q',"Cancel"}}))return false;const auto sort=key("files.sort","Sort [F N O S D Q]? ",{'F','N','O','S','D','Q'},'Q');if(!sort)return false;if(*sort!='Q'){sort_=*sort=='N'?FileSort::newest:*sort=='O'?FileSort::oldest:*sort=='S'?FileSort::size:*sort=='D'?FileSort::downloads:FileSort::filename;cursor={};history.clear();selected=0;}continue;}
         if(choice.action==FileListAction::jump){const auto term=text("files.list.find","Filename or wildcard (Enter cancels): ",128);if(!term)return false;if(!term->empty()){FileQuery find=query;find.search=FileSearchKind::filename;find.query=*term;find.new_only=find.unseen_only=find.selected_only=false;find.after_publication=0;if(!browse(find))return false;}continue;}
+        if(choice.action==FileListAction::sysop_delete){
+            if(!display.sysop_delete||!p_.sysop_file_access()){feedback="Sysop access is required.";continue;}
+            const auto file=p_.storage.file_information(*actor,{choice.identity});
+            if(!file||!file.value||file.value->revision!=choice.revision){feedback="File changed or unavailable; list refreshed.";continue;}
+            if(!say("\n"+file.value->name)||
+               !options({{'L',"Remove listing only"},{'F',"Delete file only"},{'B',"Delete file and listing"},{'Q',"Cancel"}}))return false;
+            const auto pick=key("files.sysop.delete","Choose [L F B Q]? ",{'L','F','B','Q'},'Q');
+            if(!pick)return false;
+            if(*pick=='Q')continue;
+            const auto action=*pick=='L'?"Remove the listing and keep the disk file? [y/N]":
+                *pick=='F'?"Permanently delete the disk file and keep an Offline record? [y/N]":
+                "Permanently delete the file and remove its listing? [y/N]";
+            const auto confirmed=yes("files.sysop.delete.confirm",action,false);
+            if(!confirmed)return false;
+            if(!*confirmed)continue;
+            if(!p_.sysop_file_access()){feedback="Sysop access is required.";continue;}
+            FileOperationRequest request;
+            request.operation=p_.operation();
+            request.file={choice.identity};
+            request.expected_revision=choice.revision;
+            request.action=FileOperationAction::purge;
+            request.removal_mode=*pick=='L'?FileRemovalMode::listing_only:
+                *pick=='F'?FileRemovalMode::payload_only:FileRemovalMode::both;
+            feedback=p_.sysop_remove_file(request);
+            if(!p_.list.live())return false;
+            continue;
+        }
         if(choice.action==FileListAction::tag){if(!tag({choice.identity},choice.revision))return false;feedback="Download queue: "+std::to_string(downloads_.items().size())+" file(s).";}
         else if(choice.action==FileListAction::open){const auto now=p_.actor();if(!now)return false;const auto file=p_.storage.file_information(*now,{choice.identity});if(!file||!file.value||file.value->revision!=choice.revision){feedback="File changed or unavailable; list refreshed.";continue;}if(!information(file.value->id))return false;return_selection=file.value->id;}
     }

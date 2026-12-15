@@ -27,7 +27,7 @@ EDITOR_DISPLAY_FILES = {'display/spelling-us.txt', 'display/taglines.txt'}
 LAYOUT_BYTES = b'SFX-LINUX-LAYOUT-1\nlinux-lowercase-v1\n'
 OWNED_ROOTS = {'bin', 'web', 'docs', 'display', 'doors', 'botgate', 'config', 'data',
                'files', 'ftn', 'logs', 'backup', 'work', 'node', 'management', 'games', 'service'}
-ROOT_FILES = {'spitfire-x', 'prepare-sfx', 'readme.txt', 'sfx-top'}
+ROOT_FILES = {'spitfire-x', 'prepare-sfx', 'readme.txt', 'sfx-top', 'sfx-config'}
 PAYLOAD_ROOTS = {'bin', 'web', 'docs', 'display', 'doors', 'botgate'}
 # Program roots whose unmodified stock files may be retired when a newer
 # package no longer ships them. Board content and help are never retired.

@@ -621,18 +621,22 @@ application::StorageResult<bool> alpha_installation_has_persistent_state(
                         stock_settings_match(stock_config::ansi_speed_bytes)) ||
                     (_wcsicmp(data.cFileName, L"jxl.ini") == 0 &&
                         stock_settings_match(stock_config::jxl_bytes))) continue;
-                if (_wcsicmp(data.cFileName, L"door-catalog.json") == 0 &&
-                    data.nFileSizeLow == stock_config::door_catalog_size) {
+                const auto stock_hash_matches = [&](std::size_t maximum, std::string_view digest) {
                     try {
                         const auto path = directory / data.cFileName;
                         auto pin = installation::open_object(path, false, GENERIC_READ | READ_CONTROL, FILE_SHARE_READ);
-                        const auto bytes = installation::read_file(path, stock_config::door_catalog_size);
-                        if (policy.assess(path, StorageDaclObjectKind::file).status.succeeded() &&
-                            installation::sha256(bytes) == stock_config::door_catalog_sha256) continue;
+                        const auto bytes = installation::read_file(path, maximum);
+                        return policy.assess(path, StorageDaclObjectKind::file).status.succeeded() &&
+                            installation::sha256(bytes) == digest;
                     } catch (...) {
-                        // Treat an unreadable or altered catalog as existing state.
+                        return false;
                     }
-                }
+                };
+                if ((_wcsicmp(data.cFileName, L"door-catalog.json") == 0 &&
+                        data.nFileSizeLow == stock_config::door_catalog_size &&
+                        stock_hash_matches(stock_config::door_catalog_size, stock_config::door_catalog_sha256)) ||
+                    (_wcsicmp(data.cFileName, L"sexyz.ini") == 0 && data.nFileSizeLow <= 8192 &&
+                        stock_hash_matches(8192, stock_config::sexyz_sha256))) continue;
             }
             // Setup creates protected, empty optional list files
             // before the first Control Panel launch. It is installer metadata,

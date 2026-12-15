@@ -61,7 +61,7 @@ private:
     bool file_list(FileManagementQuery,bool),file_view(const ManagedFile&);
     std::optional<FileAreaId> choose_area(const FileConfiguration&);
     std::optional<std::string> choose(std::string_view,const std::vector<SysopNamedChoice>&);
-    FileManagementJobStatus job(FileManagementTask);
+    FileManagementJobStatus job(FileManagementTask,bool show_progress=true);
     bool review_file_job();
     bool show_page(const SysopTextPage&),show_log_page(const SysopTextPage&);
     SysopSessionPorts p_;

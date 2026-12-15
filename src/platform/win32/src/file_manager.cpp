@@ -140,12 +140,20 @@ NativeFileOperationOutcome WindowsFileManager::run(const app::FileOperation& op,
             const bool source_absent=source_dir.absent(source_name);
             std::optional<FilePayloadLease> source,dest;
             if(!source_absent){
-                source.emplace(source_dir.read(source_name,action!=Action::metadata&&action!=Action::copy));
+                source.emplace(source_dir.read(source_name,action!=Action::metadata&&action!=Action::copy&&r.removal_mode!=app::FileRemovalMode::listing_only));
                 ins::require(same(source->identity(progress),op.source.payload),"file_manager_source_identity_changed");
             }else ins::require((recovery||action==Action::purge)&&action!=Action::metadata&&action!=Action::copy,"file_manager_source_missing");
             at(FileManagerBoundary::before_change);
             if(action==Action::metadata){completion.destination=op.source.payload;completion.destination_present=true;}
-            else if(action==Action::purge){if(source){source->remove_exact();source.reset();}ins::require(source_dir.absent(source_name),"file_manager_purge_absence_unconfirmed");completion.source_absent=true;}
+            else if(action==Action::purge){
+                if(r.removal_mode==app::FileRemovalMode::listing_only){
+                    ins::require(source.has_value(),"file_manager_source_missing");
+                }else{
+                    if(source){source->remove_exact();source.reset();}
+                    ins::require(source_dir.absent(source_name),"file_manager_purge_absence_unconfirmed");
+                    completion.source_absent=true;
+                }
+            }
             else{
                 ins::require(dest_dir.has_value(),"file_manager_destination_missing");
                 ins::require(_wcsicmp((source_dir.path()/std::filesystem::u8path(source_name)).c_str(),(dest_dir->path()/std::filesystem::u8path(dest_name)).c_str())!=0,"file_manager_same_path_refused");

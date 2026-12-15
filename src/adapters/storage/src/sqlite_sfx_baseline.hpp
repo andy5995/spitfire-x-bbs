@@ -120,6 +120,7 @@ const SqliteMigration& sfx_ftn_recovery_migration();
 const SqliteMigration& sfx_door_bulletin_migration();
 const SqliteMigration& sfx_message_list_delete_migration();
 const SqliteMigration& sfx_editor_migration();
+const SqliteMigration& sfx_file_removal_migration();
 const SqliteMigration& sfx_door_migration();
 const SqliteMigration& sfx_door_security_migration();
 const SqliteMigration& sfx_door_program_migration();

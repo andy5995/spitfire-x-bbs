@@ -86,7 +86,7 @@ std::array<std::vector<std::uint8_t>, current_program_count> payload() {
     require(sha256(result[dos_launcher_program_index])=="C12F491B4B9EB5FE8C713DD0A33BC29F217C1E40FC3017006F90DF8B2DABEF10","setup_dos_launcher_not_exact");
     require(sha256(result[5])=="F6C7E6079AA68F3C10A902A8CC90257C8F0BA158FCEEC76EDA0C9E2CBB7DFB91","setup_message_helper_not_approved");
     require(sha256(result[6])=="D813790C72BA1EDDA5F2E920719798E05A0DF4D722C2E557A32A1678C800F998","setup_packet_helper_not_exact");
-    require(sha256(result[file_transfer_program_index])=="BD004A314BB5325EDE342C0623EA121B9D435C9F2E10DA818C349FFAC3B7CE61","setup_general_file_helper_not_exact");
+    require(sha256(result[file_transfer_program_index])=="45CF54C2B1E1F5E039F174734F6C5313260EA785AAFEB469EB8D023709275A54","setup_general_file_helper_not_exact");
     for (std::size_t index = 0; index != result.size(); ++index) {
         const auto& program = result[index];
         require(program.size() > sizeof(IMAGE_DOS_HEADER), "setup_program_header_missing");
@@ -173,6 +173,8 @@ constexpr StockDisplayConfig stock_display_configs[] = {
         "setup_ansi_speed_payload_hash_mismatch", "setup_ansi_speed_protection_failed"},
     {247, L"jxl.ini", sfx::stock_config::jxl_sha256,
         "setup_jxl_payload_hash_mismatch", "setup_jxl_protection_failed"},
+    {254, L"sexyz.ini", sfx::stock_config::sexyz_sha256,
+        "setup_sexyz_payload_hash_mismatch", "setup_sexyz_protection_failed"},
     {249, L"door-catalog.json", sfx::stock_config::door_catalog_sha256,
         "setup_door_catalog_payload_hash_mismatch", "setup_door_catalog_protection_failed"},
 };

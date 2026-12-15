@@ -1,10 +1,51 @@
     {
-    app::DoorCatalog c;c.revision=9007199254740993LL;c.doors=app::fresh_install_starter_doors(app::StarterDoorPlatform::linux_native);
+    app::DoorDefinition native;
+    native.id=1;
+    native.name="Guess";
+    native.code="GUESS";
+    native.enabled=true;
+    native.kind=app::DoorExecutionKind::local;
+    native.program.startup_directory="doors/guess";
+    native.program.command_line="guess --drop \"%D/DOORDROP.INI\"";
+    native.program.type=app::DoorProgramType::native;
+    native.program.io=app::DoorIo::socket;
+    native.program.drop_file=app::DoorDropFile::doordrop_ini;
+
+    app::DoorDefinition gateway;
+    gateway.id=2;
+    gateway.name="Gateway";
+    gateway.code="GATEWAY";
+    gateway.enabled=true;
+    gateway.rlogin.host="gateway.example.invalid";
+    gateway.rlogin.port=5130;
+    gateway.rlogin.terminal_type="xtrn_sec=xtrn_sec";
+    gateway.rlogin.prompt_credential=true;
+
+    app::DoorDefinition unplaced;
+    unplaced.id=4;
+    unplaced.name="Unplaced Telnet Door";
+    unplaced.code="UNPLACED";
+    unplaced.kind=app::DoorExecutionKind::telnet;
+    unplaced.telnet.host="telnet.example.invalid";
+
+    app::DoorCatalog c;
+    c.revision=9007199254740993LL;
+    c.doors={native,gateway,unplaced};
     c.entries={{0,1,app::DoorEntryKind::door,1,"Guess","First placement"},{0,4,app::DoorEntryKind::door,2,"Gateway",""}};
     c.menus.push_back({1,"Games"});c.entries.push_back({1,7,app::DoorEntryKind::door,1,"Same Guess",""});c.entries.push_back({0,8,app::DoorEntryKind::submenu,1,"Games",""});
     const std::string op="1234567890abcdef1234567890abcdef";
     const auto make=[&](std::string action,Json entry){return Json{{"revision",std::to_string(c.revision)},{"operation",op},{"action",action},{"entry",entry}};};
-    const auto catalog=web::door_catalog_page(c,0,op);check(catalog["entries"].size()==3&&catalog["doors"].size()==3&&catalog["revision"]=="9007199254740993","bounded selected menu and exact catalog revision");
+    const auto catalog=web::door_catalog_page(c,0,op);
+    check(catalog.at("revision")=="9007199254740993"&&catalog.at("operation")==op,"exact decimal Door catalog revision and operation");
+    const auto& entries=catalog.at("entries");
+    check(catalog.at("menu")==0&&entries.size()==3&&entries[0]["number"]==1&&entries[1]["number"]==4&&entries[2]["number"]==8&&
+        std::all_of(entries.begin(),entries.end(),[](const auto& entry){return entry.at("menu")==0;}),"root menu contains only its three ordered placements");
+    const auto category=web::door_catalog_page(c,1,op);
+    check(category.at("entries").size()==1&&category.at("entries")[0]["menu"]==1&&category.at("entries")[0]["number"]==7,
+        "category contains its own placement");
+    const auto& definitions=catalog.at("doors");
+    check(definitions.size()==3&&definitions[0]["id"]==1&&definitions[1]["id"]==2&&definitions[2]["id"]==4,
+        "catalog includes all definitions, including the unplaced Door");
     auto editor=web::door_editor_page(c,1,op);auto value=make("door",editor.at("entry"));const auto unchanged=web::door_catalog_update(value,c,{});
     check(app::encode_door_definition(unchanged.door)==app::encode_door_definition(c.doors[0]),"native Door roundtrip retains every setting");
     for(const auto& bad:std::vector<Json>{true,-1,1000,1.5,"1",nullptr}){value=make("door",editor.at("entry"));value["entry"]["id"]=bad;refuses([&]{web::door_catalog_update(value,c,{});});}
@@ -12,7 +53,10 @@
     value=make("door",editor.at("entry"));value["revision"]="9007199254740992";refuses([&]{web::door_catalog_update(value,c,{});});
     value=make("door",editor.at("entry"));value["entry"]["protected_credential"]=Json::array({1,2,3});refuses([&]{web::door_catalog_update(value,c,{});});
     auto fresh=web::door_editor_page(c,0,op);value=make("door",fresh.at("entry"));value["entry"]["name"]="New native";value["entry"]["program_type"]=1;value["entry"]["io"]=4;value["entry"]["command"]="game --drop \"%D/DOORDROP.INI\"";
-    auto created=web::door_catalog_update(value,c,{});check(created.create_only&&created.door.id==4&&created.door.enabled&&created.door.security_level==10&&created.door.execution.level==10&&app::changed_door_catalog(c,created).has_value(),"new Door uses Windows defaults and next permanent ID, initially unplaced");
+    const auto created=web::door_catalog_update(value,c,{});
+    const auto with_created=app::changed_door_catalog(c,created);
+    check(created.create_only&&created.door.id==3&&created.door.enabled&&created.door.security_level==10&&created.door.execution.level==10&&
+        with_created&&with_created->entries.size()==c.entries.size(),"new Door uses Windows defaults and the first free ID, initially unplaced");
     value=make("door",editor.at("entry"));value["entry"]["drop_location"]=1;refuses([&]{web::door_catalog_update(value,c,{});});
     editor=web::door_editor_page(c,2,op);value=make("door",editor.at("entry"));check(app::encode_door_definition(web::door_catalog_update(value,c,{}).door)==app::encode_door_definition(c.doors[1]),"RLogin command and caller password roundtrip");
     unsigned seals{};const auto seal=[&](std::string_view secret)->std::optional<std::vector<std::uint8_t>>{++seals;check(secret=="test-secret","only typed plaintext passed to protector");return std::vector<std::uint8_t>{0xa1,0xb2};};
@@ -22,7 +66,7 @@
     value=make("door",editor.at("entry"));check(web::door_catalog_update(value,c,{}).door.rlogin.protected_credential==c.doors[1].rlogin.protected_credential,"blank remote password retains exact envelope");
     value=make("door",editor.at("entry"));value["entry"]["clear_password"]=true;check(web::door_catalog_update(value,c,{}).door.rlogin.protected_credential.empty(),"explicit remove saved password");
     value=make("door",editor.at("entry"));value["entry"]["password"]="test-secret";value["revision"]="1";refuses([&]{web::door_catalog_update(value,c,seal);});check(value["entry"]["password"]==""&&seals==1,"stale request wipes password without calling protector");
-    value=make("duplicate_door",{{"id",2},{"name","Gateway copy"}});const auto copy=web::door_catalog_update(value,c,{});check(copy.door.id==4&&!copy.door.enabled&&copy.door.rlogin.protected_credential==c.doors[1].rlogin.protected_credential,"duplicate uses distinct disabled Door and retains protected credential");
+    value=make("duplicate_door",{{"id",2},{"name","Gateway copy"}});const auto copy=web::door_catalog_update(value,c,{});check(copy.door.id==3&&!copy.door.enabled&&copy.door.rlogin.protected_credential==c.doors[1].rlogin.protected_credential,"duplicate uses a free ID and retains the protected credential on a disabled Door");
     value=make("duplicate_menu",{{"id",1},{"name","Copied Games"}});const auto duplicate=web::door_catalog_update(value,c,{});const auto duplicated=app::changed_door_catalog(c,duplicate);check(duplicated&&duplicated->doors.size()==c.doors.size()&&duplicated->menus.size()==c.menus.size()+1,"category copy preserves shared Door settings");
     auto place=Json{{"placement",catalog.at("entries").at(0)},{"previous_number",1},{"source_menu",0},{"create",false},{"move",false},{"order",Json::array({4,1,8})}};value=make("entry",place);auto reordered=app::changed_door_catalog(c,web::door_catalog_update(value,c,{}));check(reordered&&std::any_of(reordered->entries.begin(),reordered->entries.end(),[](const auto& e){return e.menu==0&&e.number==1&&e.target==2;}),"reorder preserves sparse numbers and changes exact placement order");
     value=make("entry",place);value["entry"]["placement"]["target"]=2;refuses([&]{web::door_catalog_update(value,c,{});});

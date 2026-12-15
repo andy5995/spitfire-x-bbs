@@ -8,7 +8,7 @@
                         ____      Personal Computers     ____
                            _______________________________
                              ____                    ____
-                               _____    1.0.0b28     ____
+                               _____    1.0.0b29     ____
                                  ___________________
 
 
@@ -19,7 +19,7 @@
                                Sysop Quick Start
                                   MIT License
                                    
-                         Linux AMD64 v1.0.0b28
+                         Linux AMD64 v1.0.0b29
 
           Ubuntu 22.04 LTS is the portable package baseline.
           This package statically links libsodium 1.0.22 and OpenSSL 3.5.9.
@@ -27,7 +27,7 @@
 
 
                      ------------------------------------------
-                      >>> Release Date   December 11, 2026  <<<
+                      >>> Release Date   December 15, 2026  <<<
                      ------------------------------------------
 
 
@@ -100,8 +100,8 @@
         Linux desktop in your download folder, extract it once, then enter its
         versioned folder. For this release:
 
-            tar -xzf spitfire-x-1.0.0b28-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b28-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b29-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b29-linux-x86_64
             python3 install.py
 
              Keep two folders separate. The extracted versioned folder is
@@ -271,7 +271,7 @@
              Download the new single .tar.gz and compare its checksum with
         the SHA-256 published with the release:
 
-            sha256sum spitfire-x-1.0.0b28-linux-x86_64.tar.gz
+            sha256sum spitfire-x-1.0.0b29-linux-x86_64.tar.gz
 
              The installer takes its own verified snapshot of the board
         (see 5.3), but a second copy costs little. In the Control Panel,
@@ -296,8 +296,8 @@
         inside your board. Ask the new installer what it would do. --check
         reads your board and changes nothing:
 
-            tar -xzf spitfire-x-1.0.0b28-linux-x86_64.tar.gz
-            cd spitfire-x-1.0.0b28-linux-x86_64
+            tar -xzf spitfire-x-1.0.0b29-linux-x86_64.tar.gz
+            cd spitfire-x-1.0.0b29-linux-x86_64
             python3 install.py --prefix "$HOME/sfx" --check
 
              The report shows the installed and new versions, how many
@@ -384,10 +384,13 @@
 
         SYSOP CONSOLE FROM THE SHELL
 
-        Run "$HOME/sfx/sfx-top" from a terminal or SSH.
+        Run "$HOME/sfx/sfx-top" or "$HOME/sfx/sfx-config" from a terminal or SSH.
         On an initialized board, use B for BBS Controls, C for caller chat,
         M for a notice, L for Events and Q to return to your shell.
-        The console uses Python with curses and the local SFX management process.
+        Press S in the dashboard to open Settings and D in Settings to return.
+        Settings and the paired console use Python 3.9 or newer with curses and
+        the local SFX management process. The installer requires Python 3.8
+        or newer.
 
         6.0 - SSH ACCESS FROM ANOTHER COMPUTER
         ----------------------------------------

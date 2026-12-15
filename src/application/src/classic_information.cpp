@@ -247,11 +247,16 @@ BulletinOutcome run_bulletin_session(const MenuSessionPorts& ports,std::optional
                     continue;
                 }
             }
+            if(ports.show_direct_bulletin)if(const auto shown=ports.show_direct_bulletin(display)){
+                if(!*shown)return BulletinOutcome::failed;
+                feedback.clear();continue;
+            }
             auto selected=ports.artwork(display);
             if(selected.available() && prepare_acknowledged_display(selected.program->terminal_program,current->graphics,std::uint8_t{7},true)) {
                 if(!ports.display(selected.program->terminal_program)) return BulletinOutcome::failed;
                 feedback.clear();
-            } else if(has_image) feedback="This image bulletin needs a compatible graphics terminal and a readable image.";
+            } else if(has_image || (ports.inspect_igs && ports.inspect_igs(display)))
+                feedback="This bulletin needs a compatible graphics terminal.";
             else feedback="Bulletin "+std::to_string(choice->value)+" is unavailable at this time.";
         } else feedback="Choose a bulletin number, L, N, or Enter.";
     }

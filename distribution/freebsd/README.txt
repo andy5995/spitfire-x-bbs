@@ -40,10 +40,11 @@ upgrade, stop management and run install.py with --prefix and
 --restore-snapshot SNAPSHOT_FILENAME.
 
 Sysop Console
-From the installed board folder, run ./sfx-top in a terminal or SSH session.
-Use B for BBS Controls, C for caller chat, M for a notice, L for Events,
-and Q to return to the shell. The console uses Python with curses.
-Complete first-time board setup in the Control Panel.
+Complete first-time board setup in the Control Panel. From the installed
+board folder, run ./sfx-top or ./sfx-config in a terminal or SSH session.
+Press S in the dashboard to open Settings and D in Settings to return.
+Use B for BBS Controls in the dashboard. Settings and the paired console need
+Python 3.9 or newer with curses. The installer requires Python 3.8 or newer.
 
 Files and offline mail
 Use File Menu for transfers. Use Message Menu > QWK / Offline Mail for QWK

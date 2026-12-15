@@ -43,6 +43,8 @@ struct FileSessionPorts {
     std::function<bool(TransferProtocolPreference)> protocol_available{};
     // Connected report: true = log off, false = Abort/return, null = lost caller.
     std::function<std::optional<bool>()> transfer_logoff{};
+    std::function<bool()> sysop_file_access{};
+    std::function<std::string(const FileOperationRequest&)> sysop_remove_file{};
 };
 // Per authenticated connection. No physical paths or payload ownership here.
 // Storage rechecks every action; native transfer ports own payload acceptance.

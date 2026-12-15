@@ -10,6 +10,7 @@
 #include "sfx/application/qwk.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <set>
 
 namespace sfx::apps::runtime {
@@ -18,7 +19,7 @@ namespace app=application;
 namespace inst=platform::win32::installation;
 using inst::Handle;using inst::Path;using inst::require;
 using file_transfer_detail::Direction;
-constexpr char file_helper_sha[]="BD004A314BB5325EDE342C0623EA121B9D435C9F2E10DA818C349FFAC3B7CE61";
+constexpr char file_helper_sha[]="45CF54C2B1E1F5E039F174734F6C5313260EA785AAFEB469EB8D023709275A54";
 struct Socket {SOCKET value{INVALID_SOCKET};~Socket(){if(value!=INVALID_SOCKET)closesocket(value);}};
 struct Attributes {std::vector<unsigned char> bytes;LPPROC_THREAD_ATTRIBUTE_LIST list{};~Attributes(){if(list)DeleteProcThreadAttributeList(list);}};
 using Child=OwnedTransferChild;
@@ -58,6 +59,41 @@ std::string snapshot(HANDLE h,std::size_t maximum){
     LARGE_INTEGER n{},zero{};BY_HANDLE_FILE_INFORMATION info{};
     require(GetFileInformationByHandle(h,&info)&&info.nNumberOfLinks==1&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&GetFileSizeEx(h,&n)&&n.QuadPart>0&&static_cast<std::uint64_t>(n.QuadPart)<=maximum&&SetFilePointerEx(h,zero,nullptr,FILE_BEGIN),"file_transfer_control_object");
     std::string out(static_cast<std::size_t>(n.QuadPart),'\0');for(std::size_t at=0;at<out.size();){DWORD got{};require(ReadFile(h,out.data()+at,static_cast<DWORD>(std::min<std::size_t>(4096,out.size()-at)),&got,nullptr)&&got,"file_transfer_control_read");at+=got;}return out;
+}
+constexpr unsigned default_download_window=32768;
+unsigned download_window(const Path& root) {
+    try {
+        const auto file=inst::open_object(root/L"Config"/L"sexyz.ini",false,GENERIC_READ,
+            FILE_SHARE_READ|FILE_SHARE_DELETE);
+        const auto contents=snapshot(file.get(),8192);
+        const auto trim=[](std::string_view text){
+            const auto first=text.find_first_not_of(" \t\r");
+            if(first==text.npos)return std::string_view{};
+            return text.substr(first,text.find_last_not_of(" \t\r")-first+1);
+        };
+        std::string_view remaining=contents;
+        if(remaining.substr(0,3)=="\xef\xbb\xbf")remaining.remove_prefix(3);
+        unsigned result=default_download_window;
+        bool zmodem{},seen{};
+        while(!remaining.empty()){
+            const auto end=remaining.find('\n');
+            const auto line=trim(remaining.substr(0,end));
+            remaining=end==remaining.npos?std::string_view{}:remaining.substr(end+1);
+            if(line.empty()||line.front()==';'||line.front()=='#')continue;
+            if(line.front()=='['){zmodem=line=="[ZMODEM]";continue;}
+            if(!zmodem)continue;
+            const auto equal=line.find('=');
+            if(trim(line.substr(0,equal))!="MaxWindowSize")continue;
+            if(seen||equal==line.npos)return default_download_window;
+            seen=true;
+            const auto value=trim(line.substr(equal+1));
+            if(value.empty())return default_download_window;
+            const auto parsed=std::from_chars(value.data(),value.data()+value.size(),result);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=value.data()+value.size()||result<8192||result>65536)
+                return default_download_window;
+        }
+        return result;
+    }catch(...){return default_download_window;}
 }
 std::uint64_t exact_object(HANDLE h,const app::FileObjectIdentity& expected){
     BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};
@@ -136,6 +172,7 @@ struct AlphaFileTransfer::Impl {
                 if(!sending){auto budget=platform::win32::FileReceiveBudget::for_transfer(h.get(),owner,item.maximum);space_keepers.push_back(budget->inherit_keeper());space_budgets.push_back(std::move(budget));}
                 expected.push_back({item.maximum,bytes});configuration+=std::to_string(reinterpret_cast<std::uintptr_t>(h.get()))+' '+std::to_string(item.maximum)+' '+name+'\n';payloads.push_back(std::move(h));
             }
+            if(sending&&protocol_code=='Z')configuration+="window "+std::to_string(download_window(root))+'\n';
             const auto file_sd=qwk_native_detail::private_file_descriptor(owner);inst::create_file(control.path/L"job.cfg",{configuration.begin(),configuration.end()},file_sd.get());auto config=inst::open_object(control.path/L"job.cfg",false,GENERIC_READ|READ_CONTROL,FILE_SHARE_READ);require(snapshot(config.get(),131072)==configuration,"file_transfer_fixed_manifest");
             Socket listener,parent,endpoint;listener.value=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);require(listener.value!=INVALID_SOCKET&&SetHandleInformation(reinterpret_cast<HANDLE>(listener.value),HANDLE_FLAG_INHERIT,0),"file_transfer_listener");
             sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);require(bind(listener.value,reinterpret_cast<sockaddr*>(&address),sizeof(address))==0&&listen(listener.value,1)==0,"file_transfer_private_bind");int length=sizeof(address);require(getsockname(listener.value,reinterpret_cast<sockaddr*>(&address),&length)==0,"file_transfer_private_address");

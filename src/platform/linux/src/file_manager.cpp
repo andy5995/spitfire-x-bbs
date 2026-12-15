@@ -92,6 +92,7 @@ NativeFileOperationOutcome LinuxFileManager::hold(app::Identifier128 id){
     return {false,false,storage_.hold_file_operation(actor_,id,text).succeeded(),{},text};
 }
 NativeFileOperationOutcome LinuxFileManager::execute(const app::FileOperationRequest& request,const Progress& progress){
+    if(request.removal_mode!=app::FileRemovalMode::both)return {false,false,false,{},"This removal choice is unavailable."};
     // Ordinary collisions and same-path aliases are rejected before reserving
     // a mutation. CREATE_NEW/rename still close races after this read-only check.
     if(!storage_.file_operation(actor_,request.operation)){
@@ -122,6 +123,7 @@ void LinuxFileManager::reconcile_removal(const std::filesystem::path& path,const
     if(map&&map->can_move(path,removed_.path()/"receipt"))map->reconcile_recorded_removal(path,payload);
 }
 NativeFileOperationOutcome LinuxFileManager::run(const app::FileOperation& op,bool recovery,const Progress& progress){
+    if(op.request.removal_mode!=app::FileRemovalMode::both)return hold(op.request.operation);
     if(op.state==app::FileOperationState::completed)return {true,false,true,op.result,"Operation already committed."};
     if(op.state==app::FileOperationState::cancelled)return {false,true,true,{},"Operation already cancelled."};
     const auto& r=op.request;const auto action=r.action;

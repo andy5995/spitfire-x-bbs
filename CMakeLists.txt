@@ -30,6 +30,10 @@ file(SIZE "${SFX_STOCK_JXL_FILE}" SFX_STOCK_JXL_SIZE)
 file(SHA256 "${SFX_STOCK_JXL_FILE}" SFX_STOCK_JXL_HASH_LOWERCASE)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SFX_STOCK_JXL_BYTES "${SFX_STOCK_JXL_HEX}")
 string(TOUPPER "${SFX_STOCK_JXL_HASH_LOWERCASE}" SFX_STOCK_JXL_HASH)
+set(SFX_STOCK_SEXYZ_INI "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/sexyz.ini")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_SEXYZ_INI}")
+file(SHA256 "${SFX_STOCK_SEXYZ_INI}" SFX_STOCK_SEXYZ_HASH)
+string(TOUPPER "${SFX_STOCK_SEXYZ_HASH}" SFX_STOCK_SEXYZ_HASH)
 set(SFX_STOCK_DOOR_CATALOG "${CMAKE_CURRENT_SOURCE_DIR}/distribution/Config/door-catalog.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SFX_STOCK_DOOR_CATALOG}")
 file(SIZE "${SFX_STOCK_DOOR_CATALOG}" SFX_STOCK_DOOR_CATALOG_SIZE)
@@ -1383,7 +1387,7 @@ if(WIN32)
             "-DOUTPUT_DIRECTORY=${SFX_SETUP_PAYLOAD}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateSetupPayload.cmake"
         DEPENDS SFXControlPanel SFXRuntime SFXZip SFXUnzip SFXConfig SFXFileManager SFXMaintenance SFXDOSHost "${SFX_DOS_LAUNCHER}" "${SFX_DOS_DRIVER}" distribution/sfxexec.ini SFXMessageHelper SFXPacketHelper SFXFileHelper cmake/GenerateSetupPayload.cmake distribution/Display/bg-prelog.ans
-            distribution/Config/ansi-speed.ini distribution/Config/jxl.ini distribution/Config/door-catalog.json distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
+            distribution/Config/ansi-speed.ini distribution/Config/jxl.ini distribution/Config/sexyz.ini distribution/Config/door-catalog.json distribution/stock-menu-manifest.json ${SFX_STOCK_MENU_ASSETS}
             cmake/GenerateStarterDoors.cmake cmake/GenerateSysopDocs.cmake ${SFX_SYSOP_DOCS}
             distribution/ThirdParty/manifest.json distribution/windows/THIRD_PARTY.txt ${SFX_CORE_NOTICE_INPUTS}
             distribution/windows/sysop-docs-manifest.json
