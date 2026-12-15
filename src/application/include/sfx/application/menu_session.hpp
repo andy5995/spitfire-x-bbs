@@ -89,6 +89,7 @@ struct MenuSessionPorts {
     std::function<std::optional<BulletinImage>(unsigned,unsigned,unsigned,bool)> bulletin_image;
     std::function<bool()> supports_sixel;
     std::function<std::optional<BulletinImage>(unsigned, unsigned, unsigned)> bulletin_jxl;
+    std::function<std::optional<bool>(const TrustedDisplaySelectionRequest&)> show_direct_bulletin;
     std::function<std::string()> login_thoughts_file;
     std::function<std::unique_ptr<IVaultDirectory>(
         const std::vector<std::filesystem::path>&)> open_vault_directory;

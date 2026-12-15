@@ -1,5 +1,11 @@
 # Strict helper review source — notices and lineage
 
+## December 14, 2026 configurable ZMODEM download window
+
+The Windows general-file sender accepts a bounded window from the SFX job
+manifest. Its default is 32 KiB. The receive advertisement remains 8 KiB.
+The separate helper retains its GPL-2.0-or-later license.
+
 ## December 13, 2026 ZMODEM download window
 
 The general-file sender uses a fixed 32 KiB ZMODEM acknowledgement window. The receive advertisement remains 8 KiB. The general-file helper runs as a separate GPL-licensed process. The earlier notices below record its lineage.

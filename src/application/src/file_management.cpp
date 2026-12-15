@@ -86,6 +86,8 @@ FileManagementReadSnapshot LocalFileManagementQueries::snapshot(const FileManage
     }catch(...){return {};}
 }
 bool valid_file_management_operation(const FileOperationRequest& r) noexcept {
+    if(r.removal_mode>FileRemovalMode::payload_only||
+       (r.removal_mode!=FileRemovalMode::both&&r.action!=FileOperationAction::purge))return false;
     if(!r.operation.valid()||r.file.value<=0||r.expected_revision<=0||r.expected_revision==std::numeric_limits<std::int64_t>::max()||r.action>FileOperationAction::mark_missing||r.destination.value<0||r.expected_destination_revision<0)return false;
     if(r.action==FileOperationAction::metadata)return !r.destination.value&&!r.expected_destination_revision&&r.filename.empty()&&valid_file_descriptions(r.descriptions)&&file_owner_text(r.public_uploader,64,true);
     if(r.action==FileOperationAction::rename||r.action==FileOperationAction::copy||r.action==FileOperationAction::move||r.action==FileOperationAction::restore)

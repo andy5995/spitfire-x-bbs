@@ -49,6 +49,42 @@
                 TrustedDisplaySelector selector(*reader);const auto artwork=selector.select(request);if(artwork.code==TrustedDisplaySelectionCode::not_found)return {};if(!artwork.available())return false;
                 return terminal.present_display({"files.selection.artwork",&artwork.program->terminal_program,{true,24}})==TerminalOutcome::completed;
             };
+            file_ports.sysop_file_access=[&]{return owner.sysop_actor(chat_identity).has_value();};
+            file_ports.sysop_remove_file=[&](const FileOperationRequest& request)->std::string{
+                const auto actor=owner.sysop_actor(chat_identity);
+                if(!actor)return "Sysop access is required.";
+                platform::win32::WindowsFileAdministration service(owner.storage,file_installation,
+                    owner.installation_owner_sid,*actor,[&runtime=owner,identity=chat_identity]{
+                        return runtime.sysop_actor(identity);
+                    });
+                FileManagementTask task;task.job=owner.identifiers.generate();task.operation=request;
+                auto result=service.start(task);
+                if(result.code!=LocalAccountResultCode::ok)return "File changed or unavailable; list refreshed.";
+                const bool finished=result.state!=FileManagementJobState::running;
+                if(!finished&&!write_all(modal_stream,"\r\nWorking. [Q] Cancel.\r\n"))
+                    result=service.cancel(task.job);
+                while(result.state==FileManagementJobState::running){
+                    if(!file_live()){
+                        result=service.cancel(task.job);
+                        break;
+                    }
+                    struct RestorePoll{MenuModalStream& wire;~RestorePoll(){wire.preserve_poll_timeouts(false);}} restore{modal_stream};
+                    modal_stream.preserve_poll_timeouts(true);
+                    const auto input=terminal.read_editor_byte();
+                    if(input.outcome==TerminalOutcome::timed_out){result=service.status(task.job);continue;}
+                    if(input.outcome!=TerminalOutcome::completed||
+                       (input.byte&&(*input.byte=='q'||*input.byte=='Q'||*input.byte==27))){
+                        terminal.finish_editor_key(false);result=service.cancel(task.job);break;
+                    }
+                    result=service.status(task.job);
+                }
+                if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed){
+                    if(request.removal_mode==FileRemovalMode::listing_only)return "Listing removed. File kept on disk.";
+                    if(request.removal_mode==FileRemovalMode::payload_only)return "File deleted. Offline record kept.";
+                    return "File deleted and listing removed.";
+                }
+                return result.detail.empty()?"File operation unavailable.":result.detail;
+            };
             FileCallerSession files(std::move(file_ports));
             file_channel.authorized=file_live;
             file_channel.release=[&,release=std::move(file_channel.release)](bool synchronized){

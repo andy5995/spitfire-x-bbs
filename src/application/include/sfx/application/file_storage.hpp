@@ -193,6 +193,7 @@ struct ManagedFilePage { std::vector<ManagedFile> files; FileId next; };
 // Bounded exact-name reconciliation. Private Sysop data, never a caller DTO.
 struct FileNameStatus { std::string filename; FileId registered; bool pending{}; bool staging_only_hold{}; };
 enum class FileOperationAction : std::uint8_t { metadata, rename, copy, move, remove, restore, purge, mark_missing };
+enum class FileRemovalMode : std::uint8_t { both, listing_only, payload_only };
 enum class FileOperationState : std::uint8_t { prepared, completed, held, cancelled };
 struct FileOperationRequest {
     Identifier128 operation;
@@ -205,6 +206,7 @@ struct FileOperationRequest {
     FileDescriptions descriptions;
     std::string public_uploader;
     bool sysop_only{}, allow_duplicate_content{};
+    FileRemovalMode removal_mode{FileRemovalMode::both};
 };
 struct FileOperation {
     FileOperationRequest request;

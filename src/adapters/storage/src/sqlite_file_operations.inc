@@ -4,6 +4,11 @@ bool finish_removed_location(sqlite3* db,app::FileId file,app::Identifier128 ope
     if(!ftn_publications_available(db))return false;
     SqliteStatement ftn(db,"UPDATE sfx_ftn_file_displacements SET state=?1,owner_operation=?2 WHERE file_id=?3 AND state=0","retain FTN displacement and subsequent explicit owner action");ftn.bind(1,std::int64_t{purge?2:1});ftn.bind(2,operation);ftn.bind(3,file.value);ftn.step();return sqlite3_changes(db)==1;
 }
+bool file_removal_modes_available(sqlite3* db) {
+    SqliteStatement schema(db,"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='sfx_file_removal_modes'",
+        "check file removal modes migration");
+    return schema.row();
+}
 app::ManagedFile managed(sqlite3* db,app::FileId id){
     const auto native=entry(db,id);app::ManagedFile r;r.file=native.file;r.payload=native.payload;
     if(!native.storage_key.empty()&&native.storage_key.front()==':'){
@@ -20,6 +25,13 @@ app::ManagedFile managed(sqlite3* db,app::FileId id){
     SqliteStatement intention(db,"SELECT intended_area_id FROM sfx_file_intake WHERE file_id=?1 AND state=3","retain original requested destination for Sysop review");intention.bind(1,id.value);if(intention.row())r.intended_area={intention.int64(0)};
     r.reupload_blocked=reupload_blocked(db,r.payload);
     SqliteStatement removed(db,"SELECT stage_key,purged FROM sfx_file_removed WHERE file_id=?1","locate durable removed payload");removed.bind(1,id.value);if(removed.row()){r.removed_key=removed.text(0);r.purged=removed.boolean(1);}
+    if(r.purged&&file_removal_modes_available(db)){
+        SqliteStatement disposition(db,"SELECT mode FROM sfx_file_removed JOIN sfx_file_removal_modes USING(operation_id) WHERE file_id=?1",
+            "read retired catalog disposition");
+        disposition.bind(1,id.value);
+        if(disposition.row()&&disposition.int64(0)==static_cast<unsigned>(app::FileRemovalMode::listing_only))
+            r.removed_key.clear();
+    }
     if(ftn_publications_available(db)){
         SqliteStatement ftn(db,"SELECT stage_key,state FROM sfx_ftn_file_displacements WHERE file_id=?1 AND state IN(0,2) ORDER BY rowid DESC LIMIT 1","locate actual FTN displacement custody without inventing Sysop removal");ftn.bind(1,id.value);
         if(ftn.row()&&r.file.state==app::FileCatalogState::removed&&r.removed_key.empty()){r.removed_key=ftn.text(0);r.purged=ftn.int64(1)==2;}
@@ -27,6 +39,8 @@ app::ManagedFile managed(sqlite3* db,app::FileId id){
     SqliteStatement pending(db,"SELECT 1 FROM sfx_file_operations WHERE file_id=?1 AND state IN(0,2)","read native mutation reservation");pending.bind(1,id.value);r.operation_pending=pending.row()||ftn_file_pending(db,id);return r;
 }
 bool operation_valid(const app::FileOperationRequest& r){
+    if(r.removal_mode>app::FileRemovalMode::payload_only||
+       (r.removal_mode!=app::FileRemovalMode::both&&r.action!=app::FileOperationAction::purge))return false;
     if(!r.operation.valid()||r.file.value<1||r.expected_revision<1||r.expected_revision==INT64_MAX||static_cast<unsigned>(r.action)>7||r.destination.value<0||r.expected_destination_revision<0)return false;
     if(r.action==app::FileOperationAction::metadata)return r.destination.value==0&&r.expected_destination_revision==0&&r.filename.empty()&&app::valid_file_descriptions(r.descriptions)&&r.public_uploader.size()<=64&&app::sanitize_file_text(r.public_uploader,64,false)==r.public_uploader;
     if(r.action==app::FileOperationAction::rename||r.action==app::FileOperationAction::copy||r.action==app::FileOperationAction::move||r.action==app::FileOperationAction::restore)
@@ -34,7 +48,7 @@ bool operation_valid(const app::FileOperationRequest& r){
     return r.destination.value==0&&r.expected_destination_revision==0&&r.filename.empty()&&r.descriptions.short_text.empty()&&r.descriptions.long_text.empty()&&r.public_uploader.empty();
 }
 std::array<std::uint8_t,32> operation_fingerprint(const app::FileConfigurationActor& a,const app::FileOperationRequest& r){
-    Fingerprint f("file-manager");f.actor(a);f.number(static_cast<unsigned>(r.action));f.number(r.file.value);f.number(r.expected_revision);f.number(r.destination.value);f.number(r.expected_destination_revision);f.text(r.filename);f.text(r.descriptions.short_text);f.text(r.descriptions.long_text);f.text(r.public_uploader);f.number(r.sysop_only);f.number(r.allow_duplicate_content);return f.value();
+    Fingerprint f("file-manager");f.actor(a);f.number(static_cast<unsigned>(r.action));f.number(r.file.value);f.number(r.expected_revision);f.number(r.destination.value);f.number(r.expected_destination_revision);f.text(r.filename);f.text(r.descriptions.short_text);f.text(r.descriptions.long_text);f.text(r.public_uploader);f.number(r.sysop_only);f.number(r.allow_duplicate_content);if(r.removal_mode!=app::FileRemovalMode::both)f.number(static_cast<unsigned>(r.removal_mode));return f.value();
 }
 app::FileOperation operation(sqlite3* db,const app::FileConfigurationActor& actor,app::Identifier128 id){
     SqliteStatement q(db,"SELECT action,installation_owner,actor_account_id,file_id,source_area_id,destination_area_id,expected_revision,source_name,destination_name,destination_revision,short_description,long_description,public_uploader,sysop_only,allow_duplicate,source_bytes,source_sha256,source_volume,source_native_id,removed_key,state,result_file_id,detail FROM sfx_file_operations WHERE operation_id=?1","read exact native file operation");q.bind(1,id);if(!q.row())unavailable();
@@ -42,6 +56,11 @@ app::FileOperation operation(sqlite3* db,const app::FileConfigurationActor& acto
     // interrupted intent. The original actor remains immutable in its receipt.
     message_detail::config_authority(db,actor);
     app::FileOperation r;auto& request=r.request;request.operation=id;request.action=static_cast<app::FileOperationAction>(q.int64(0));request.file={q.int64(3)};request.destination={q.is_null(5)?0:q.int64(5)};request.expected_revision=q.int64(6);request.filename=q.text(8);request.expected_destination_revision=q.int64(9);request.descriptions={q.text(10),q.text(11)};request.public_uploader=q.text(12);request.sysop_only=q.boolean(13);request.allow_duplicate_content=q.boolean(14);
+    if(request.action==app::FileOperationAction::purge&&file_removal_modes_available(db)){
+        SqliteStatement mode(db,"SELECT mode FROM sfx_file_removal_modes WHERE operation_id=?1","read the prepared file removal choice");
+        mode.bind(1,id);
+        if(mode.row())request.removal_mode=static_cast<app::FileRemovalMode>(mode.int64(0));
+    }
     r.source=managed(db,request.file);r.source.file.area={q.int64(4)};r.source.file.name=q.text(7);r.source.file.revision=request.expected_revision;
     r.source.payload={static_cast<std::uint64_t>(q.int64(15)),digest(q,16),q.text(17),q.text(18)};r.source.removed_key=q.text(19);r.state=static_cast<app::FileOperationState>(q.int64(20));r.result={q.is_null(21)?0:q.int64(21)};r.detail=q.text(22);
     SqliteStatement placed(db,"SELECT placed_volume,placed_native_id FROM sfx_file_operations WHERE operation_id=?1","read durable destination native identity");placed.bind(1,id);if(placed.row()&&!placed.text(0).empty())r.placed_object=app::FileObjectIdentity{placed.text(0),placed.text(1)};return r;
@@ -96,7 +115,9 @@ application::StorageResult<application::FileOperation> SqliteAccountRepository::
         if(r.action==Action::restore){if(!removed&&!missing)return SQLITE_ABORT;if(missing&&(!(r.destination==source.file.area)||r.filename!=source.file.name))return SQLITE_ABORT;}
         else if(r.action!=Action::purge&&removed)return SQLITE_ABORT;
         if(removed&&source.removed_key.empty())return SQLITE_ABORT;
-        if(r.action==Action::purge){
+        if(r.removal_mode!=application::FileRemovalMode::both&&(removed||missing||
+           !file_detail::file_removal_modes_available(db)))return SQLITE_ABORT;
+        if(r.action==Action::purge&&r.removal_mode!=application::FileRemovalMode::listing_only){
             // Reconcile accepted recovery storage before discarding the
             // surviving published/removal copy. Never orphan a hidden copy.
             SqliteStatement recovery(db,"SELECT 1 FROM sfx_file_intake i JOIN sfx_file_intake_objects o USING(operation_id) WHERE i.file_id=?1 AND i.state=3 AND o.staging_clean=0 LIMIT 1","require accepted staging reconciliation before library purge");recovery.bind(1,r.file.value);if(recovery.row())return SQLITE_BUSY;
@@ -120,6 +141,10 @@ application::StorageResult<application::FileOperation> SqliteAccountRepository::
         if(r.action==Action::copy&&!r.allow_duplicate_content)return SQLITE_CONSTRAINT;
         SqliteStatement q(db,"INSERT INTO sfx_file_operations VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,0,NULL,'',NULL,?24,'','')","journal bounded recoverable mutation");
         q.bind(1,r.operation);q.bind(2,fingerprint);q.bind(3,static_cast<std::int64_t>(r.action));q.bind(4,a.installation_owner);if(a.caller)q.bind(5,a.caller->account);else q.bind_null(5);q.bind(6,r.file.value);q.bind(7,source.file.area.value);if(r.destination.value)q.bind(8,r.destination.value);else q.bind_null(8);q.bind(9,r.expected_revision);q.bind(10,source.file.name);q.bind(11,r.filename);q.bind(12,r.expected_destination_revision);q.bind(13,file_detail::key(r.filename));q.bind(14,r.descriptions.short_text);q.bind(15,r.descriptions.long_text);q.bind(16,r.public_uploader);q.bind(17,r.sysop_only);q.bind(18,r.allow_duplicate_content);q.bind(19,static_cast<std::int64_t>(source.payload.bytes));q.bind(20,source.payload.sha256);q.bind(21,source.payload.volume);q.bind(22,source.payload.file_id);q.bind(23,source.removed_key);q.bind(24,now);q.step();
+        if(r.removal_mode!=application::FileRemovalMode::both){
+            SqliteStatement mode(db,"INSERT INTO sfx_file_removal_modes VALUES(?1,?2)","journal the exact file removal choice");
+            mode.bind(1,r.operation);mode.bind(2,static_cast<std::int64_t>(r.removal_mode));mode.step();
+        }
         file_detail::audit(db,a,r.operation,"file.operation.prepared",r.file,source.file.area,now);output=file_detail::operation(db,a,r.operation);return SQLITE_OK;
     });
 }
@@ -133,7 +158,8 @@ application::StorageResult<application::FileOperation> SqliteAccountRepository::
         if(op.state==application::FileOperationState::cancelled||!file_detail::same_payload(native.source,op.source.payload))return SQLITE_ABORT;
         const auto current=file_detail::entry(db,r.file);if(current.file.revision!=r.expected_revision||!file_detail::same_payload(current.payload,op.source.payload))return SQLITE_ABORT;
         const bool missing=current.file.state==application::FileCatalogState::missing;
-        const bool absent=r.action==Action::metadata?missing:(r.action!=Action::copy&&!(r.action==Action::restore&&missing));
+        const bool absent=r.removal_mode!=application::FileRemovalMode::listing_only&&
+            (r.action==Action::metadata?missing:(r.action!=Action::copy&&!(r.action==Action::restore&&missing)));
         const bool destination=r.action!=Action::purge&&r.action!=Action::mark_missing&&!(r.action==Action::metadata&&missing);
         if(native.source_absent!=absent||native.destination_present!=destination)return SQLITE_ABORT;
         if(destination&&(native.destination.bytes!=native.source.bytes||native.destination.sha256!=native.source.sha256))return SQLITE_ABORT;
@@ -156,7 +182,8 @@ application::StorageResult<application::FileOperation> SqliteAccountRepository::
         }else if(r.action==Action::remove){
             SqliteStatement q(db,"UPDATE sfx_file_catalog SET catalog_state=1,native_volume=?1,native_file_id=?2,revision=revision+1 WHERE file_id=?3","recoverably remove catalog visibility, not payload bytes");q.bind(1,native.destination.volume);q.bind(2,native.destination.file_id);q.bind(3,r.file.value);q.step();
             SqliteStatement removed(db,"INSERT INTO sfx_file_removed VALUES(?1,?2,?3,0)","retain exact durable private removal key");removed.bind(1,r.file.value);removed.bind(2,id);removed.bind(3,file_detail::stage_key(id));removed.step();
-        }else if(r.action==Action::purge){
+        }else if(r.action==Action::purge&&r.removal_mode!=application::FileRemovalMode::payload_only){
+            // This catalog retirement has no privately retained payload.
             // A current Remove deletes directly. The same durable action also
             // completes old retained removals; immutable history remains valid.
             if(current.file.state==application::FileCatalogState::removed){

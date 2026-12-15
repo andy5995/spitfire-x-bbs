@@ -43,8 +43,9 @@ struct FileListPage {
     std::vector<FileListRow> rows;
     bool previous{}, next{}, tag{}, sort{}, jump{};
     bool numbered{true}; // group/area selectors retain their explicit numbers
+    bool sysop_delete{};
 };
-enum class FileListAction : std::uint8_t { cancel, open, tag, previous, next, sort, jump, failed };
+enum class FileListAction : std::uint8_t { cancel, open, tag, previous, next, sort, jump, failed, sysop_delete };
 struct FileListChoice {
     FileListAction action{FileListAction::failed};
     std::int64_t identity{}, revision{};

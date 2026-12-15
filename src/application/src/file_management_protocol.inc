@@ -7,10 +7,17 @@ void file_write_descriptions(Writer& w,const FileDescriptions& d){w.text(d.short
 bool file_read_descriptions(Reader& r,FileDescriptions& d){return r.text(d.short_text,kFileShortDescriptionBytes)&&r.text(d.long_text,kFileLongDescriptionBytes);}
 void file_write_operation(Writer& w,const FileOperationRequest& p){
     file_write_identifier(w,p.operation);w.u8(static_cast<std::uint8_t>(p.action));w.u64(p.file.value);w.u64(p.expected_revision);w.u64(p.destination.value);w.u64(p.expected_destination_revision);w.text(p.filename,kFileNameBytes);file_write_descriptions(w,p.descriptions);w.text(p.public_uploader,64);w.u8(p.sysop_only?1:0);w.u8(p.allow_duplicate_content?1:0);
+    if(p.removal_mode!=FileRemovalMode::both)w.u8(static_cast<std::uint8_t>(p.removal_mode));
 }
 bool file_read_operation(Reader& r,FileOperationRequest& p){
     std::uint8_t action{};if(!file_read_identifier(r,p.operation)||!r.u8(action)||action>static_cast<std::uint8_t>(FileOperationAction::mark_missing)||!nonnegative64(r,p.file.value)||!nonnegative64(r,p.expected_revision)||!nonnegative64(r,p.destination.value)||!nonnegative64(r,p.expected_destination_revision)||!r.text(p.filename,kFileNameBytes)||!file_read_descriptions(r,p.descriptions)||!r.text(p.public_uploader,64)||!file_read_bool(r,p.sysop_only)||!file_read_bool(r,p.allow_duplicate_content))return false;
-    p.action=static_cast<FileOperationAction>(action);return valid_file_management_operation(p);
+    p.action=static_cast<FileOperationAction>(action);
+    if(!r.complete()){
+        std::uint8_t mode{};
+        if(!r.u8(mode)||mode==0||mode>static_cast<std::uint8_t>(FileRemovalMode::payload_only))return false;
+        p.removal_mode=static_cast<FileRemovalMode>(mode);
+    }
+    return valid_file_management_operation(p);
 }
 void file_write_import(Writer& w,const FileImportRequest& p){
     const auto& f=p.registration;w.u8(static_cast<std::uint8_t>(p.mode));w.text(p.source_path,8192);file_write_identifier(w,f.operation);w.u64(f.area.value);w.u64(f.expected_area_revision);w.text(f.filename,kFileNameBytes);file_write_descriptions(w,f.descriptions);w.text(f.public_uploader,64);file_write_payload(w,f.payload);w.u64(static_cast<std::uint64_t>(f.original_upload_utc));w.u8(f.sysop_only?1:0);w.u8(f.allow_duplicate_content?1:0);

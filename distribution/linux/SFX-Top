@@ -10,12 +10,16 @@ import http.client
 import json
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import sys
 import textwrap
 import time
 from urllib.parse import urlsplit
+
+
+CONSOLE_PROTOCOL = 1
 
 
 class ManagementError(Exception):
@@ -105,9 +109,12 @@ def freebsd_host_counters():
 
 
 class Console:
-    def __init__(self, screen, management):
+    def __init__(self, screen, management, board, settings_program, paired=False):
         self.screen = screen
         self.api = management
+        self.board = board
+        self.settings_program = settings_program
+        self.paired = paired
         self.view = "nodes"
         self.selected = 1
         self.status = None
@@ -169,7 +176,10 @@ class Console:
 
     def shortcut_bar(self, row):
         column = 0
-        for key, label in (("B", "BBS Controls"), ("C", "Chat"), ("M", "Message"), ("L", "Events"), ("Q", "Quit")):
+        for key, label in (
+            ("B", "BBS Controls"), ("C", "Chat"), ("M", "Message"),
+            ("L", "Events"), ("S", "Settings"), ("Q", "Quit"),
+        ):
             self.line(row, f" {key} ", self.band, column)
             self.line(row, " " + label, self.bright, column + 3)
             column += len(label) + 6
@@ -322,7 +332,9 @@ class Console:
         self.line(1, board_name, self.bright)
         self.line(1, badge, badge_color, len(board_name) + 1)
         self.line(1, f"{status.get('callers', 0)}/{status.get('configured_nodes', 0)} nodes", self.normal, len(board_name) + len(badge) + 2)
-        footer = "[B] BBS Controls   [C] Chat   [M] Message   [L] Events   [Q] Quit"
+        footer = "[B] Controls [C] Chat [M] Msg [L] Events [S] Settings [Q] Quit"
+        if width < 61:
+            footer = "[B]Ctl [C]Chat [M]Msg [L]Log [S]Settings [Q]"
         separator_row = height - 4
         if self.view == "nodes":
             self.draw_nodes(height, width)
@@ -360,7 +372,7 @@ class Console:
             footer = "[Enter] Send   [Esc] End chat" if composing else "[Esc] Back"
         self.line(separator_row, "-" * (width - 1), self.muted)
         self.line(height - 3, self.message)
-        if self.view == "nodes" and width >= 65:
+        if self.view == "nodes" and width >= 77:
             self.shortcut_bar(height - 2)
         else:
             self.line(height - 2, footer)
@@ -483,6 +495,33 @@ class Console:
             elif isinstance(key, str) and key.isprintable() and len(self.draft) < 512:
                 self.draft += key
 
+    def open_settings(self):
+        height, width = self.screen.getmaxyx()
+        if height < 20 or width < 60:
+            raise ManagementError("Settings needs at least 60 columns and 20 rows.")
+        if not self.settings_program.is_file():
+            raise ManagementError("Install SFXConfig beside the SFX launcher to open Settings.")
+
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            result = subprocess.run(
+                [sys.executable, str(self.settings_program), "--board", str(self.board)],
+                check=False,
+            )
+        except OSError:
+            raise ManagementError("SFXConfig could not start. Check the installation.") from None
+        finally:
+            curses.reset_prog_mode()
+            self.screen.keypad(True)
+            self.screen.timeout(180)
+            self.screen.clearok(True)
+            with suppress(curses.error):
+                curses.curs_set(0)
+
+        self.refresh_status()
+        self.message = "" if result.returncode == 0 else "SFXConfig closed with an error."
+
     def handle(self, key):
         if self.view == "chat":
             self.chat_key(key)
@@ -508,8 +547,17 @@ class Console:
                     self.notice()
                 elif letter == "c":
                     self.chat_start()
+                elif letter == "s":
+                    if self.paired:
+                        height, width = self.screen.getmaxyx()
+                        if height < 20 or width < 60:
+                            raise ManagementError("Settings needs at least 60 columns and 20 rows.")
+                        return "settings"
+                    self.open_settings()
 
     def run(self):
+        self.screen.timeout(180)
+        self.screen.clearok(True)
         next_status = next_extras = next_chat = 0
         try:
             while True:
@@ -531,7 +579,9 @@ class Console:
                     if key in ("q", "Q") and (self.view != "chat" or not usable):
                         break
                     if key == "\x1b" or (key is not None and usable):
-                        self.handle(key)
+                        next_view = self.handle(key)
+                        if next_view:
+                            return next_view
                 except ManagementError as error:
                     self.message = str(error)
         finally:
@@ -545,15 +595,27 @@ def interrupted(signum, frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    program_root = Path(__file__).resolve().parent.parent
+    parser.add_argument("--board", type=Path, default=program_root,
+                        help="path to the installed SFX board")
+    args = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.exit(1, "sfx-top needs an interactive terminal. Allocate one with ssh -t.\n")
-    board = Path(__file__).resolve().parent.parent
+    board = args.board.resolve()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     try:
-        management = Management(board)
-        curses.wrapper(lambda screen: Console(screen, management).run())
+        config_program = program_root / "sfx-config"
+        settings = runpy.run_path(str(config_program)) if config_program.is_file() else {}
+        if settings.get("CONSOLE_PROTOCOL") == CONSOLE_PROTOCOL:
+            dashboard = {"Console": Console, "Management": Management, "ManagementError": ManagementError}
+            try:
+                curses.wrapper(settings["paired_console"], board, dashboard, "dashboard")
+            except settings["ConfigError"] as error:
+                raise ManagementError(str(error)) from error
+        else:
+            management = Management(board)
+            curses.wrapper(lambda screen: Console(screen, management, board, config_program).run())
     except KeyboardInterrupt:
         return
     except (ManagementError, curses.error) as error:

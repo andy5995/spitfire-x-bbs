@@ -1459,6 +1459,22 @@ public:
             });
         }
 
+        template<class Visit>
+        std::optional<bool> visit_direct_bulletin(application::ITrustedDisplayAssetReader& reader,
+            const application::TrustedDisplaySelectionRequest& request,const Visit& visit) {
+            using namespace application;
+            if(!igs_stream||igs_stream->artwork_preferred()||
+               request.identity!=TrustedDisplayIdentity::bulletin_page||request.graphics!=GraphicsMode::ansi)
+                return {};
+            const auto names=trusted_igs_display_names(request);
+            if(names.generic.empty())return {};
+            for(const bool big:{true,false}){
+                if(const auto art=read_artwork(reader,names.generic,big))
+                    if(const auto shown=visit(*art))return shown;
+            }
+            return {};
+        }
+
         std::optional<bool> present_igs_page(const application::TrustedDisplaySelectionRequest& selection,
             application::ICallerTerminal& terminal,bool acknowledge) {
             const auto shown=show_igs(selection,acknowledge?std::vector<std::string>{"Press <ENTER> to continue."}:
@@ -1823,18 +1839,48 @@ public:
                 return show_igs_menu(request,rows);
             };
             ports.inspect_igs=[&](const auto& request)->std::optional<IgsDisplayInfo>{
-                if(!igs_stream || !igs_stream->artwork_preferred() || request.graphics!=GraphicsMode::ansi)return {};
+                if(!igs_stream || request.graphics!=GraphicsMode::ansi)return {};
                 const auto reader=open_native_display_reader(igs_display_root());
                 std::optional<IgsDisplayInfo> info;
-                if(reader)visit_display_artwork(*reader,request,[&](const SessionArtwork& selected){
+                const auto inspect=[&](const SessionArtwork& selected){
                     info=IgsDisplayInfo{selected.modified};
                     return true;
-                },false);
+                };
+                if(reader){
+                    if(igs_stream->artwork_preferred())visit_display_artwork(*reader,request,inspect,false);
+                    else visit_direct_bulletin(*reader,request,inspect);
+                }
                 return info;
             };
             ports.show_igs_page=[&](const auto& request,bool acknowledge)->std::optional<bool>{
                 if(!refresh())return false;
                 return present_igs_page(request,terminal,acknowledge);
+            };
+            ports.bulletin_image=[&](unsigned number,unsigned columns,unsigned rows,bool prepare)->std::optional<BulletinImage>{
+                if(!refresh())return {};
+                const auto reader=open_native_display_reader(igs_display_root());
+                return reader?read_bulletin_image(*reader,number,columns,rows,prepare):std::nullopt;
+            };
+            ports.supports_sixel=[&]{return refresh()&&terminal.supports_sixel();};
+            ports.bulletin_jxl=[&](unsigned number,unsigned columns,unsigned rows)->std::optional<BulletinImage>{
+                if(!refresh())return {};
+                const auto reader=open_native_display_reader(igs_display_root());
+                return reader?read_bulletin_jxl(*reader,number,terminal,columns,rows,
+                    jxl_cache_root(),igs_display_root().parent_path()/L"Config"/L"jxl.ini"):std::nullopt;
+            };
+            ports.show_direct_bulletin=[&](const auto& request)->std::optional<bool>{
+                if(!refresh())return false;
+                if(!igs_stream||igs_stream->artwork_preferred())return {};
+                const auto reader=open_native_display_reader(igs_display_root());
+                if(!reader)return {};
+                const std::vector<std::string> footer{"Press <ENTER> to continue."};
+                const auto shown=visit_direct_bulletin(*reader,request,[&](const SessionArtwork& selected){
+                    if(const auto* big=std::get_if<BigArtwork>(&selected.artwork))
+                        return igs_stream->screen(*big,footer,selected.name,true,true);
+                    return igs_stream->screen(std::get<IgsArtwork>(selected.artwork),footer,selected.name,{},true);
+                });
+                if(!shown||!*shown)return shown;
+                return terminal.pause({"caller.bulletin.continue"})==TerminalOutcome::completed;
             };
             ports.jxl_cache_directory=owner.database_path.parent_path().parent_path()/"Work";
             ports.jxl_configuration=owner.database_path.parent_path().parent_path()/"Config"/"jxl.ini";

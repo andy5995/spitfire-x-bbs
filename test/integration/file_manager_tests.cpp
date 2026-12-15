@@ -141,6 +141,32 @@ int main(int argc,char** argv){try{
     remove=request(original,app::FileOperationAction::remove);check(manager.execute(remove).completed,"second recoverable removal");const auto removed_key=db.managed_file(owner,original).value->removed_key;
     auto purge=request(original,app::FileOperationAction::purge);check(manager.execute(purge).completed&&removed.absent(removed_key)&&db.managed_file(owner,original).value->purged,"explicit exact purge confirmed absent and durable receipt");
     check(!general.absent("copy.txt"),"purge leaves independent copy untouched");
+
+    const auto listing_only=make("unlist.txt","keep these bytes");
+    const auto retained=uploads.read("unlist.txt").identity();
+    auto unlist=request(listing_only,app::FileOperationAction::purge);
+    unlist.removal_mode=app::FileRemovalMode::listing_only;
+    check(manager.execute(unlist).completed&&manager.execute(unlist).completed,
+        "retire the listing and replay its receipt");
+    check(uploads.read("unlist.txt").identity().sha256==retained.sha256&&
+        db.managed_file(owner,listing_only).value->file.state==app::FileCatalogState::removed&&
+        !db.file_information(caller,listing_only),
+        "listing-only retirement keeps the exact bytes and hides the file");
+
+    const auto payload_only=make("offline.txt","remove these bytes");
+    auto offline_request=request(payload_only,app::FileOperationAction::purge);
+    offline_request.removal_mode=app::FileRemovalMode::payload_only;
+    native::WindowsFileManager stop_before_commit(db,owner,root,sid,[](auto point){
+        if(point==native::FileManagerBoundary::before_commit)throw std::runtime_error("simulated interruption");
+    });
+    check(!stop_before_commit.execute(offline_request).completed&&uploads.absent("offline.txt"),
+        "disk-only deletion retains a journal when interrupted after removal");
+    check(db.shutdown().succeeded()&&db.start().succeeded(),"reopen interrupted disk-only operation");
+    check(manager.reconcile(offline_request.operation).completed&&
+        db.managed_file(owner,payload_only).value->file.state==app::FileCatalogState::missing&&
+        !db.file_information(caller,payload_only),
+        "recover disk-only purge as an offline record across restart");
+
     auto wrong_missing=request(copied.result,app::FileOperationAction::mark_missing);check(!manager.execute(wrong_missing).completed,"existing file cannot be marked missing");
     check(manager.cancel_unchanged(wrong_missing.operation).cancelled&&db.file_information(caller,copied.result).succeeded(),"unchanged source permits cancelling failed intent and restores visibility");
     const auto interrupted=make("interrupted.txt","recoverable move");auto interrupted_move=request(interrupted,app::FileOperationAction::move,{1},"recovered.txt");

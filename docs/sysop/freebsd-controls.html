@@ -53,7 +53,16 @@
  <p>The Control Panel listens on FreeBSD's loopback address. To open it on another computer, forward the same port shown in the launcher URL. Replace <code>PORT</code>, <code>ACCOUNT</code> and <code>HOST</code> with your values.</p>
  <pre><code>ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT ACCOUNT@HOST</code></pre>
  <p>Keep the tunnel open and paste the complete one-time URL into your browser. Caller Telnet and SSH use their own ports.</p>
- <h2 id="source">Build and stage from source</h2>
+ <h2 id="terminal-sfxconfig">Use SFXConfig in a terminal</h2>
+<p>After first-run setup, run <code>./sfx-config</code> or <code>./sfx-top</code> from the board folder as the SFX account. Use Python 3.9 or newer with its <code>curses</code> module for Settings and the paired console. Over the host's SSH service, use an interactive shell or allocate a terminal with <code>ssh -t</code>. A 60-column by 20-row terminal is the minimum size for Settings.</p>
+<p>From the SFXConfig main menu, press <strong>D</strong> for the dashboard. In the dashboard, press <strong>S</strong> to return to Settings. Press <strong>Q</strong> to exit the dashboard or <strong>Esc</strong> to exit from the Settings main menu.</p>
+<p>Press <strong>E</strong> on Board Identity, Nodes &amp; Connections, Callers &amp; Access, or Display &amp; Prompts. Choose the field to edit. Press <strong>Ctrl+U</strong> to clear the value, <strong>Enter</strong> to review, and <strong>Y</strong> to save. <strong>Esc</strong> cancels. Review the saved and listening values in Nodes &amp; Connections. If a restart is pending, confirm it from <strong>BBS Controls</strong> in the dashboard when callers can be disconnected. <strong>R</strong> reads the current section again.</p>
+<p>Under <strong>Callers &amp; Access</strong>, switch <strong>Allow new callers</strong> off to close self-registration. Existing callers can still sign in.</p>
+<p>In <strong>Callers &amp; Access</strong>, press <strong>C</strong> for <a href="callers-chat.html#terminal-caller-editor">Caller Editor</a>. Press <strong>U</strong> from the Settings main menu to <a href="updates-help.html#manual-updates">check for updates</a>.</p>
+<p>Press <strong>F1</strong> in Settings or Caller Editor for controls and directions to browser tools. In the browser, use the Control Panel for first-run setup and SFXConfig for backup and restore, FTN setup, and catalog editing.</p>
+<p>Under <strong>Display &amp; Prompts</strong>, enter a number from the list for default text and input colors. The review shows the color name. Enter <kbd>On</kbd> or <kbd>Off</kbd> for lightbar menus and the compact menu footer. Check caller display changes in a new ANSI session.</p>
+<p>Press <strong>B</strong> in Message Areas, Files &amp; Transfers, or Doors &amp; Menus to browse the read-only lists. Use the arrow keys and <strong>PgUp/PgDn</strong> to move, <strong>Enter</strong> to open a group or menu, and <strong>Esc</strong> to go back.</p>
+<h2 id="source">Build and stage from source</h2>
  <p>Open <code>distribution/freebsd/BUILDING.txt</code> in the source tree for the normal CMake build and release inputs. A packager can stage the files under one chosen prefix.</p>
  <pre><code>DESTDIR="$PWD/stage" cmake --install build --prefix /opt/spitfire-x</code></pre>
  <p>This stages the tree beneath <code>stage/opt/spitfire-x</code>. For a prebuilt package, follow the <a href="#install">fresh install</a> or <a href="#upgrade">upgrade</a> instructions on this page.</p>

@@ -1,31 +1,18 @@
 SPITFIRE-X BBS WINDOWS SOFTWARE CREDITS AND SOURCE
 
-This is the 1.0.0b24 Windows beta. The Windows programs are
-unsigned. Check the supplied archive SHA-256 before running Setup.
+This is the Spitfire-X BBS 1.0.0b29 Windows x86 beta. The Windows
+programs are unsigned. Check the supplied archive SHA-256 before running Setup.
 
 Original SFX source is under the MIT license in SFX-LICENSE.txt beside this
-file. Original third-party notices accompany the included components
-under Docs/ThirdParty. Their original terms apply; this short guide does not
-replace those terms or put third-party work under SFX's license.
+file. Original third-party notices accompany the included components under
+Docs/ThirdParty. Their original terms apply.
 
-The source for the unchanged file transfer helper is in:
-
-  SFX-1.0.0b5-Full-Source.zip
-
-Tools/sexyz.exe, Tools/SFXFileTransfer.exe and Tools/SFXQWKTransfer.exe
-are separate GPL-2.0-or-later programs based on SEXYZ by Rob Swindell and
-contributors. They do not link with SFX libraries. Keep their original
-licenses, credits and change notes with their corresponding source.
-That archive includes the SFXFileTransfer.exe source and build inputs. The
-separate source companion for the unchanged SFXQWKTransfer.exe is:
-
-  SFX-1.0.0b5-Windows-Packet-Helper-Source.zip
-
-Source companions are separate from the small runtime ZIP. Read the matching
-SOURCE_AVAILABILITY.txt supplied with the release for the actual archive
-names, component mapping and SHA-256 hashes. Use the source and build guide
-that match the delivered helper; a similar filename from another build is
-not a substitute.
+Tools/sexyz.exe, Tools/SFXFileTransfer.exe and Tools/SFXQWKTransfer.exe are
+separate GPL-2.0-or-later programs based on SEXYZ by Rob Swindell and
+contributors. They do not link with SFX libraries. The source and build script
+for this beta's SFXFileTransfer.exe are in Source/WindowsFileHelper in
+the Windows ZIP. The unchanged helper programs retain the source and licenses
+identified in the b28 release materials.
 
 Docs/ThirdParty is a shared source and notice collection for Windows and
 Linux. A notice being present does not mean its component is used by both

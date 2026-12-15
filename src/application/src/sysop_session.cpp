@@ -191,13 +191,13 @@ std::optional<FileAreaId> SysopCallerSession::choose_area(const FileConfiguratio
     std::vector<SysopNamedChoice> groups;for(const auto& g:config.groups)groups.push_back({std::to_string(g.id.value),g.name,g.enabled});const auto group=choose("File Groups",groups);if(!group)return {};
     std::vector<SysopNamedChoice> areas;for(const auto& a:config.areas)if(std::to_string(a.area.group.value)==*group)areas.push_back({std::to_string(a.area.id.value),a.area.name,a.area.enabled});const auto area=choose("File Areas",areas);if(!area)return {};return FileAreaId{static_cast<std::int64_t>(*number(*area))};
 }
-FileManagementJobStatus SysopCallerSession::job(FileManagementTask task){
+FileManagementJobStatus SysopCallerSession::job(FileManagementTask task,bool show_progress){
     if(pending_file_){auto result=pending_status_;result.code=LocalAccountResultCode::conflict;result.detail="Review the previous file job before starting another operation.";return result;}
     task.job=p_.identifier();if(task.kind==FileManagementTaskKind::scan_pending||task.kind==FileManagementTaskKind::scan_offline)task.target=task.job;auto result=p_.file_start(task);
     if(result.code!=LocalAccountResultCode::ok)return result;
-    if(result.state==FileManagementJobState::running){text("Working. [Q] Cancel remaining work. Completed changes are retained.");
+    if(result.state==FileManagementJobState::running){if(show_progress)text("Working. [Q] Cancel remaining work. Completed changes are retained.");
         std::uint64_t shown_seconds{};
-        const bool waited=p_.wait([&]{result=p_.file_status(task.job);if(result.elapsed_millis/1000>shown_seconds){shown_seconds=result.elapsed_millis/1000;p_.write(system_menu_text("Current pass: "+std::to_string(result.bytes_done)+" / "+std::to_string(result.bytes_total)+" bytes. [Q] Cancel",p_.ansi())+"\r\n");}return result.code!=LocalAccountResultCode::ok||result.state!=FileManagementJobState::running;});
+        const bool waited=p_.wait([&]{result=p_.file_status(task.job);if(show_progress&&result.elapsed_millis/1000>shown_seconds){shown_seconds=result.elapsed_millis/1000;p_.write(system_menu_text("Current pass: "+std::to_string(result.bytes_done)+" / "+std::to_string(result.bytes_total)+" bytes. [Q] Cancel",p_.ansi())+"\r\n");}return result.code!=LocalAccountResultCode::ok||result.state!=FileManagementJobState::running;});
         if(!waited){result=p_.file_cancel(task.job);text("Cancellation requested. Completed changes are retained.");}
     }
     const bool mutation=task.kind==FileManagementTaskKind::operation||task.kind==FileManagementTaskKind::scan_pending||task.kind==FileManagementTaskKind::scan_offline;
@@ -256,8 +256,13 @@ bool SysopCallerSession::file_list(FileManagementQuery query,bool search){
             continue;
         }
         if(*k=='X'){if(selected.empty())continue;std::string names;for(const auto& f:selected)names+=f.second.file.name+" ("+std::to_string(f.second.file.bytes)+" bytes)\n";
-            if(!text(names)||!confirm("Permanently delete these "+std::to_string(selected.size())+" selected files from disk and listings? History is retained. [y/N]"))continue;
-            std::size_t deleted{},attempted{};for(const auto& f:selected){if(!p_.authorized())break;FileManagementTask task;task.operation={};task.operation.operation=p_.identifier();task.operation.file=f.second.file.id;task.operation.expected_revision=f.second.file.revision;task.operation.action=FileOperationAction::purge;const auto result=job(task);++attempted;if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed)++deleted;else{if(!text(f.second.file.name+": "+result.detail))return false;if(pending_file_||result.cancellation_requested)break;}}
+            const bool single=selected.size()==1;
+            const auto summary=single?"Delete this file? [y/N]":
+                "Delete "+std::to_string(selected.size())+" files? [y/N]";
+            if(!text(names)||!text(single?"Delete the file and its listing.":"Delete the files and their listings.")||
+                !text("File history is kept.")||!confirm(summary))continue;
+            if(!text("Deleting. [Q] Cancel remaining files."))return false;
+            std::size_t deleted{},attempted{};for(const auto& f:selected){if(!p_.authorized())break;FileManagementTask task;task.operation={};task.operation.operation=p_.identifier();task.operation.file=f.second.file.id;task.operation.expected_revision=f.second.file.revision;task.operation.action=FileOperationAction::purge;const auto result=job(task,false);++attempted;if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed)++deleted;else{if(!text(f.second.file.name+": "+result.detail))return false;if(pending_file_||result.cancellation_requested)break;}}
             if(!ack("Deleted: "+std::to_string(deleted)+". Not confirmed: "+std::to_string(attempted-deleted)+". Not attempted: "+std::to_string(selected.size()-attempted)+"."))return false;
             selected.clear();continue;
         }
