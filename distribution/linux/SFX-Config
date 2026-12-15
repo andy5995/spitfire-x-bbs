@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Spitfire-X BBS terminal configuration."""
 import argparse
+from datetime import datetime, timezone
+from time import monotonic, sleep
 from contextlib import closing
 import curses
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ from typing import NamedTuple
 from urllib.parse import urlencode, urlsplit
 
 
-VERSION = "1.4b"
+VERSION = "1.5b"
 CONSOLE_PROTOCOL = 1
 STATUS = "/api/status"
 ABOUT = "/api/control/about"
@@ -44,14 +46,6 @@ BINKP = "/api/control/binkp?view=connections"
 DISPLAY = "/api/config/page/general.displays_menus"
 STARTUP = "/api/config/page/system.runtime_behavior"
 EVENTS = "/api/config/page/tools.scheduled_jobs"
-SETTINGS_READS = frozenset((
-    STATUS, ABOUT, BOARD, ZONE, SYSOP, NODES, CONNECTIONS,
-    REGISTRATION, PASSWORD_RULES, IDLE_LIMITS, SECURITY_LEVELS,
-    MESSAGES, QWK, FILES, TRANSFER_POLICY, DOORS, BINKP, DISPLAY, STARTUP, EVENTS,
-))
-MAX_RESPONSE = 1024 * 1024
-
-
 class EditSetting(NamedTuple):
     path: str
     key: str
@@ -61,40 +55,11 @@ class EditSetting(NamedTuple):
     format: str = "text"
 
 
-BBS_NAME = EditSetting(BOARD, "bbs_name", "BBS name", 64)
-TIME_ZONE = EditSetting(ZONE, "time_zone", "BBS time zone", 128)
-NODE_COUNT = EditSetting(NODES, "logical_nodes", "Caller nodes", 3, (1, 128))
-TELNET = (
-    EditSetting(CONNECTIONS, "telnet_enabled", "Telnet enabled", 3, format="switch"),
-    EditSetting(CONNECTIONS, "telnet_address", "Telnet listen address", 15, format="ipv4"),
-    EditSetting(CONNECTIONS, "telnet_port", "Telnet port", 5, (1, 65535)),
-)
-SSH = (
-    EditSetting(CONNECTIONS, "ssh_enabled", "SSH enabled", 3, format="switch"),
-    EditSetting(CONNECTIONS, "ssh_address", "SSH listen address", 15, format="ipv4"),
-    EditSetting(CONNECTIONS, "ssh_port", "SSH port", 5, (1, 65535)),
-)
-TIMEOUTS = (
-    EditSetting(IDLE_LIMITS, "caller_minutes", "Caller idle limit (minutes)", 4, (2, 1440)),
-    EditSetting(IDLE_LIMITS, "login_seconds", "Login idle limit (seconds)", 3, (30, 600)),
-)
-NEW_CALLERS = EditSetting(REGISTRATION, "allow_new_users", "Allow new callers", 3, format="switch")
-DISPLAY_EDITS = (
-    EditSetting(DISPLAY, "text_color", "Default text color", 2, (1, 15), "color"),
-    EditSetting(DISPLAY, "input_color", "Input color", 2, (1, 15), "color"),
-    EditSetting(DISPLAY, "lightbars", "Use lightbar menus", 3, format="switch"),
-    EditSetting(DISPLAY, "compact_footer", "Use compact menu footer", 3, format="switch"),
-)
-EDIT_MENUS = {
-    0: (("N", BBS_NAME), ("T", TIME_ZONE)),
-    1: tuple(zip("NTAPSHO", (NODE_COUNT, *TELNET, *SSH))),
-    2: (("N", NEW_CALLERS), *zip("CL", TIMEOUTS)),
-    7: tuple(zip("TILF", DISPLAY_EDITS)),
-}
-EDITABLE = frozenset(setting for menu in EDIT_MENUS.values() for _, setting in menu)
 CALLER_NAME = EditSetting(ACCOUNTS, "name", "Caller name", 30)
 CALLER_STATE = EditSetting(ACCOUNTS, "state", "Account status", 0)
 CALLER_EDITS = {
+    "p": EditSetting(ACCOUNTS, "phone", "Phone", 32, format="optional"),
+    "e": EditSetting(ACCOUNTS, "email", "Email", 64, format="optional"),
     "m": CALLER_NAME,
     "n": EditSetting(ACCOUNTS, "real_name", "Real name", 64, format="optional"),
     "l": EditSetting(ACCOUNTS, "location", "Location", 64, format="optional"),
@@ -154,47 +119,6 @@ class Management:
             raise ConfigError("SFX management did not authorize this session.")
         self.headers.update({"Cookie": cookie.split(";", 1)[0], "X-SFX-CSRF": csrf})
 
-    def get(self, path, query=None):
-        if path not in SETTINGS_READS:
-            raise ConfigError("This tool reads only the supported SFX settings.")
-        if query:
-            allowed = {
-                MESSAGES: {"group", "revision", "after_id", "after_order"},
-                FILES: {"group", "revision", "after_id"},
-                DOORS: {"menu"},
-            }
-            if path not in allowed or query.keys() - allowed[path]:
-                raise ConfigError("The catalog returned an invalid page.")
-            parameters = {key: value for key, value in query.items() if value is not None}
-            if any(not re.fullmatch(r"-?[0-9]{1,20}", str(value)) for value in parameters.values()):
-                raise ConfigError("The catalog returned an invalid page.")
-            path += "?" + urlencode(parameters)
-        return self._exchange(path)[0]
-
-    def save(self, setting, revision, value):
-        if setting not in EDITABLE:
-            raise ConfigError("This setting cannot be edited here.")
-        page = self.get(setting.path)
-        if page.get("revision") != revision:
-            raise RefreshRequired("Settings changed elsewhere. Press R to refresh before editing.")
-        values = fields(page)
-        values[setting.key] = value
-        try:
-            reply, _ = self._exchange(setting.path, {"revision": revision, "values": values})
-        except HttpError as error:
-            if error.status == 409:
-                raise RefreshRequired(f"{error} Press R to refresh before editing.") from error
-            if error.status == 400:
-                raise ConfigError("SFX rejected this value. Check it and review again.") from error
-            if error.status in (401, 403):
-                raise RefreshRequired("SFX did not authorize the save. Exit and reopen SFXConfig.") from error
-            raise RefreshRequired("Save outcome unknown. Press R to read the current setting.") from error
-        except ConfigError as error:
-            raise RefreshRequired("Save outcome unknown. Press R to read the current setting.") from error
-        if reply.get("ok") is not True:
-            raise RefreshRequired("SFX did not confirm the save. Press R to read the current setting.")
-        return reply.get("detail") or "Settings saved."
-
     def callers(self, prefix="", offset=0):
         if len(prefix) > 30 or not 0 <= offset <= 1_000_000:
             raise ConfigError("Enter a name or a valid user number.")
@@ -246,7 +170,7 @@ class Management:
                 body = response.read(MAX_RESPONSE + 1)
                 if len(body) > MAX_RESPONSE:
                     raise ConfigError("The SFX management response was too large.")
-                if response.status != 200:
+                if response.status != 200 and not (response.status == 202 and path == "/api/maintenance/start"):
                     detail = ""
                     try:
                         error = json.loads(body)
@@ -259,7 +183,7 @@ class Management:
                 cookie = response.getheader("Set-Cookie", "")
         except (OSError, ValueError, http.client.HTTPException) as error:
             raise ConfigError("Local SFX management did not return a readable response.") from error
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) and not (path == "/api/config/time-zones" and isinstance(data, list)):
             raise ConfigError("Local SFX management returned an unexpected response.")
         return data, cookie
 
@@ -271,17 +195,8 @@ def fields(page, key="fields"):
         raise ConfigError("SFX did not return the expected settings fields.") from error
 
 
-def revisions(page):
-    return page.get("revision"), page.get("active_revision")
-
-
-def check_same_revision(left, right):
-    if revisions(left) != revisions(right):
-        raise ConfigError("Settings changed during the read. Press R to refresh.")
-
-
 def board_status(api):
-    status = api.get(STATUS)
+    status = read(api,STATUS)
     if status.get("maintenance"):
         raise ConfigError("SFX maintenance is active. Refresh when it finishes.")
     if status.get("recovery_required"):
@@ -293,265 +208,9 @@ def board_status(api):
     return status
 
 
-class BoardView(NamedTuple):
-    rows: tuple
-    revision: str
-
-
-class NodesView(NamedTuple):
-    running: bool
-    active_count: int
-    saved_count: int
-    connections: list
-    revision: str
-    restart_pending: bool
-
-
-def get_board(api):
-    board_status(api)
-    identity = api.get(BOARD)
-    regional = api.get(ZONE)
-    check_same_revision(identity, regional)
-    assigned = api.get(SYSOP).get("assigned")
-    if not isinstance(assigned, str) or not assigned:
-        raise ConfigError("SFX did not return the System Sysop assignment.")
-    assigned = re.sub(r" \(#[0-9]+\)$", "", assigned)
-    saved = fields(identity)
-    time = fields(regional)
-    active = fields(identity, "active_fields")
-    active_time = fields(regional, "active_fields")
-    return BoardView((
-        ("BBS name", saved["bbs_name"], active["bbs_name"]),
-        ("System Sysop", assigned, assigned),
-        ("BBS time zone", time["time_zone"], active_time["time_zone"]),
-    ), identity["revision"])
-
-
-def get_nodes(api):
-    before = board_status(api)
-    nodes = api.get(NODES)
-    listeners = api.get(CONNECTIONS)
-    status = board_status(api)
-    check_same_revision(nodes, listeners)
-    if any(before.get(key) != status.get(key) for key in ("epoch", "run", "running")):
-        raise ConfigError("The BBS status changed during the read. Press R to refresh.")
-    saved_count = fields(nodes)["logical_nodes"]
-    active_count = fields(nodes, "active_fields")["logical_nodes"]
-    if status["running"] and status.get("configured_nodes") != active_count:
-        raise ConfigError("The active node count changed during the read. Press R to refresh.")
-
-    saved = fields(listeners)
-    active = fields(listeners, "active_fields")
-    connections = []
-    for kind, label in (("telnet", "Telnet"), ("ssh", "SSH")):
-        saved_address = f"{saved[kind + '_address']}:{saved[kind + '_port']}"
-        if not saved[kind + "_enabled"]:
-            saved_address = "Off"
-        port = status[kind + "_port"]
-        if port:
-            if port != active[kind + "_port"]:
-                raise ConfigError("A listener changed during the read. Press R to refresh.")
-            current = f"{active[kind + '_address']}:{port}"
-            state = "Listening"
-        else:
-            current = "-"
-            if not status["running"]:
-                state = "BBS stopped"
-            elif active[kind + "_enabled"]:
-                state = "Unavailable"
-            else:
-                state = "Off"
-        connections.append((label, saved_address, current, state))
-    pending = saved_count != active_count or any(saved[item.key] != active[item.key]
-                                                for item in (*TELNET, *SSH))
-    return NodesView(status["running"], active_count, saved_count, connections, nodes["revision"],
-                     status["running"] and pending)
-
-
-def setting_rows(page, choices):
-    saved = fields(page)
-    active = fields(page, "active_fields")
-    return [(label, saved[key], active[key]) for key, label in choices]
-
-
-def get_callers(api):
-    registration, passwords, idle = (api.get(path) for path in
-                                     (REGISTRATION, PASSWORD_RULES, IDLE_LIMITS))
-    check_same_revision(registration, passwords)
-    check_same_revision(registration, idle)
-    security = fields(api.get(SECURITY_LEVELS))
-    return (
-        setting_rows(registration, (("allow_new_users", "Allow new callers"),))
-        + setting_rows(passwords, (("strong_passwords", "Strong passwords"),))
-        + setting_rows(idle, (("caller_minutes", "Caller idle limit (min)"),
-                              ("login_seconds", "Login idle limit (sec)")))
-        + [("New caller level", security["new_user_level"]),
-           ("Sysop access level", security["sysop_threshold"])]
-    )
-
-
-def listing_rows(page, key, count_label, names_label, *, more=False):
-    entries = page[key]
-    if not isinstance(entries, list):
-        raise ConfigError("SFX did not return the expected list.")
-    names = [entry["name"] for entry in entries[:3]]
-    remaining = len(entries) - len(names)
-    description = ", ".join(names) if names else "None"
-    if more:
-        description += " (first page)"
-    elif remaining:
-        description += f" (+{remaining} more)"
-    count = f"{len(entries)}+" if more else len(entries)
-    return [(count_label, count), (names_label, description)]
-
-
-def get_messages(api):
-    catalog = api.get(MESSAGES)
-    qwk = api.get(QWK)
-    return (
-        listing_rows(catalog, "groups", "Message groups", "Group names", more=catalog["next"] is not None)
-        + [("Conferences", "Browse by message group")]
-        + [("QWK board ID", qwk["board_id"]), ("Messages per packet", qwk["maximum_messages"])]
-    )
-
-
-def get_files(api):
-    catalog = api.get(FILES)
-    policy = api.get(TRANSFER_POLICY)
-    if catalog["revision"] != policy["revision"]:
-        raise ConfigError("File settings changed during the read. Press R to refresh.")
-    return (
-        listing_rows(catalog, "groups", "File groups", "Group names", more=catalog["next"] is not None)
-        + [("File areas", "Browse by file group")]
-        + setting_rows(policy, (("maximum_upload_bytes", "Max upload (bytes)"),
-                                ("daily_enabled", "Daily download limit"),
-                                ("ratio_enabled", "Upload/download ratio")))
-    )
-
-
-def get_doors(api):
-    catalog = api.get(DOORS)
-    return (
-        listing_rows(catalog, "menus", "Door menus", "Menu names")
-        + listing_rows(catalog, "doors", "Door programs", "Program names")
-        + [("Main Door Menu entries", len(catalog["entries"]))]
-    )
-
-
-def catalog_entries(api, path, field, query=None):
-    """Read all server pages for one list, using its catalog revision."""
-    page = api.get(path, query)
-    entries = list(page[field])
-    seen = []
-    while page.get("next") is not None:
-        cursor = page["next"]
-        if not isinstance(cursor, dict) or cursor in seen:
-            raise ConfigError("The catalog could not advance to the next page.")
-        seen.append(cursor)
-        page = api.get(path, cursor)
-        entries.extend(page[field])
-    return entries
-
-
-class CatalogItem(NamedTuple):
-    title: str
-    source: tuple = ()
-
-
-@dataclass
-class CatalogList:
-    title: str
-    items: list
-    selected: int = 0
-
-
-def browse_catalog(api, section):
-    if section == 3:
-        return CatalogList("Message groups", [
-            CatalogItem(group["name"], (MESSAGES, "echoes", {"group": group["id"]}))
-            for group in catalog_entries(api, MESSAGES, "groups")
-        ])
-    if section == 4:
-        return CatalogList("File groups", [
-            CatalogItem(group["name"], (FILES, "areas", {"group": group["id"]}))
-            for group in catalog_entries(api, FILES, "groups")
-        ])
-    return CatalogList("Doors & Menus", [
-        CatalogItem("Door programs", (DOORS, "doors", None)),
-        CatalogItem("Door menus", (DOORS, "menus", None)),
-    ])
-
-
-def open_catalog(api, item):
-    path, field, query = item.source
-    entries = catalog_entries(api, path, field, query)
-    if field == "menus":
-        items = [CatalogItem(entry["name"], (DOORS, "entries", {"menu": entry["id"]}))
-                 for entry in entries]
-    elif field == "entries":
-        items = [CatalogItem(f"{entry['number']:2}. {entry['title']}") for entry in entries]
-    else:
-        items = [CatalogItem(entry["name"]) for entry in entries]
-    title = item.title
-    if field == "echoes":
-        title += " / Conferences"
-    elif field == "areas":
-        title += " / File areas"
-    elif field == "entries":
-        title += " / Menu entries"
-    return CatalogList(title, items)
-
-
-def get_binkp(api):
-    status = api.get(BINKP)
-    return [
-        ("Mailer available", status["capable"]),
-        ("Mailer paused", status["paused"]),
-        ("Plain BinkP port", status["classic_port"] if status["classic_listening"] else "Not listening"),
-        ("TLS BinkP port", status["tls_port"] if status["tls_listening"] else "Not listening"),
-        *listing_rows(status, "connections", "Configured links", "Link names", more=status["more_connections"]),
-    ]
-
-
 ANSI_COLORS = ("Black", "Blue", "Green", "Cyan", "Red", "Magenta", "Brown", "Light gray",
                "Dark gray", "Bright blue", "Bright green", "Bright cyan", "Bright red",
                "Bright magenta", "Yellow", "Bright white")
-
-
-def get_display(api):
-    page = api.get(DISPLAY)
-    colors = setting_rows(page, (("text_color", "Default text color"), ("input_color", "Input color"),
-                                ("selected_text", "Selected text"), ("selected_background", "Selection background")))
-    return [
-        *((label, ANSI_COLORS[saved], ANSI_COLORS[active]) for label, saved, active in colors),
-        *setting_rows(page, (("lightbars", "Lightbar menus"), ("compact_footer", "Compact menu footer"),
-                             ("quick_logon", "Quick Logon"))),
-    ]
-
-
-def get_startup(api):
-    hosting = api.get(STARTUP)
-    events = api.get(EVENTS)
-    service = (
-        setting_rows(hosting, (("start_bbs_at_boot", "Start BBS with service"),))
-        + [("Service running this session", hosting["service_invocation"])]
-        if "start_bbs_at_boot" in fields(hosting)
-        else [("Service startup", "Unavailable on this board")]
-    )
-    return service + listing_rows(events, "records", "External events", "Event names")
-
-
-SECTIONS = (
-    ("Board Identity", "BBS name, Sysop and time zone", get_board),
-    ("Nodes & Connections", "Node count, Telnet and SSH", get_nodes),
-    ("Callers & Access", "Registration, levels and idle limits", get_callers),
-    ("Message Areas", "Groups, conferences and QWK", get_messages),
-    ("Files & Transfers", "File areas and transfer limits", get_files),
-    ("Doors & Menus", "Door programs and menu entries", get_doors),
-    ("FTN & BinkP", "Configured links and listeners", get_binkp),
-    ("Display & Prompts", "Colors and caller menu settings", get_display),
-    ("Startup & Events", "Service startup and external events", get_startup),
-)
 
 
 def display_value(value):
@@ -610,7 +269,7 @@ class Draft:
                 value = str(IPv4Address(value))
             except ValueError as error:
                 raise ConfigError("Enter a numeric IPv4 address, such as 127.0.0.1.") from error
-        elif self.setting == TIME_ZONE:
+        elif self.setting.path == ZONE:
             if not re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", value):
                 raise ConfigError("Enter a time zone such as America/Los_Angeles or Etc/UTC.")
         elif not value and self.setting.format != "optional":
@@ -641,151 +300,6 @@ class Draft:
             self.cursor += 1
 
 
-class CallerEditor:
-    def __init__(self, api):
-        self.api = api
-        self.prefix = ""
-        self.offset = 0
-        self.previous_offsets = []
-        self.records = []
-        self.more = False
-        self.selected = 0
-        self.record = None
-        self.page = None
-        self.search = None
-        self.draft = None
-        self.notice = ""
-        self.refresh_needed = False
-        self.refresh_list_on_return = False
-        self.load_list("", 0)
-
-    def load_list(self, prefix, offset):
-        try:
-            page = self.api.callers(prefix, offset)
-            records = [(row["id"], row["name"]) for row in page["records"]]
-            more = page["has_more"] is True and bool(records)
-        except (ConfigError, KeyError, TypeError) as error:
-            self.notice = str(error) if isinstance(error, ConfigError) else "Unable to read the caller list."
-            return False
-        self.prefix, self.offset, self.records, self.more = prefix, offset, records, more
-        self.selected = 0
-        self.notice = ""
-        return True
-
-    def load_caller(self, record):
-        self.record = record
-        self.refresh_needed = True
-        self.page = None
-        try:
-            page = self.api.caller(record)
-            if page.get("record") != record or not isinstance(page.get("account"), dict):
-                raise ConfigError("SFX returned a different caller selection.")
-            self.page = page
-            self.refresh_needed = not page.get("can_save")
-            self.notice = "" if not self.refresh_needed else "This caller is unavailable for editing."
-        except ConfigError as error:
-            self.notice = str(error)
-
-    def move(self, step):
-        target = self.selected + step
-        if target >= len(self.records) and self.more and self.offset < 1_000_000:
-            previous = self.offset
-            if self.load_list(self.prefix, previous + len(self.records)):
-                self.previous_offsets.append(previous)
-        elif target < 0 and self.previous_offsets:
-            if self.load_list(self.prefix, self.previous_offsets[-1]):
-                self.previous_offsets.pop()
-                self.selected = max(0, len(self.records) + target)
-        else:
-            self.selected = max(0, min(target, len(self.records) - 1))
-
-    def begin_edit(self, setting):
-        try:
-            value = fields(self.page)[setting.key]
-            self.draft = Draft(setting, value, self.page["revision"], str(value), len(str(value)))
-            self.notice = ""
-        except (ConfigError, KeyError):
-            self.notice = "This field is unavailable. Press R to read the caller."
-            self.refresh_needed = True
-
-    def begin_status_change(self):
-        state = self.page["account"]["state"]
-        if state in CALLER_TRANSITIONS:
-            _, target = CALLER_TRANSITIONS[state]
-            self.draft = Draft(CALLER_STATE, state, self.page["revision"], "", 0, target)
-            self.notice = ""
-
-    def save_edit(self):
-        draft, self.draft = self.draft, None
-        if draft.setting == CALLER_NAME:
-            self.refresh_list_on_return = True
-        try:
-            notice = self.api.save_caller(self.page, draft.setting, draft.proposed)
-        except ConfigError as error:
-            self.refresh_needed = True
-            self.notice = str(error)
-            return
-        self.load_caller(self.record)
-        self.notice = notice
-
-    def handle(self, key, page_size):
-        if self.search:
-            if key == 27:
-                self.search = None
-            elif key in ENTER:
-                if self.load_list(self.search.text.strip(), 0):
-                    self.search = None
-                    self.previous_offsets.clear()
-                else:
-                    self.search.error = self.notice
-            else:
-                self.search.type_key(key)
-        elif self.draft:
-            if key == 27:
-                self.draft = None
-            elif self.draft.proposed is not None:
-                if key in (ord("y"), ord("Y")):
-                    self.save_edit()
-                elif key in ENTER and self.draft.setting != CALLER_STATE:
-                    self.draft.proposed = None
-            elif key in ENTER:
-                try:
-                    self.draft.review()
-                    self.draft.error = ""
-                except ConfigError as error:
-                    self.draft.error = str(error)
-            else:
-                self.draft.type_key(key)
-        elif self.record is not None:
-            if key == 27:
-                record = self.record
-                self.record, self.page, self.notice = None, None, ""
-                if self.refresh_list_on_return:
-                    self.refresh_list_on_return = False
-                    if self.load_list(self.prefix, 0):
-                        self.previous_offsets.clear()
-                        self.selected = next((index for index, row in enumerate(self.records)
-                                              if row[0] == record), 0)
-            elif key in (ord("r"), ord("R")):
-                self.load_caller(self.record)
-            elif not self.refresh_needed and key in (ord("s"), ord("S")):
-                self.begin_status_change()
-            elif not self.refresh_needed and 0 <= key < 128 and (setting := CALLER_EDITS.get(chr(key).lower())):
-                self.begin_edit(setting)
-        elif key == 27:
-            return False
-        elif key in (ord("f"), ord("F")):
-            self.search = Draft(CALLER_FILTER, "", "", self.prefix, len(self.prefix))
-        elif key in (ord("r"), ord("R")):
-            self.load_list(self.prefix, self.offset)
-        elif key in ENTER and self.records:
-            self.load_caller(self.records[self.selected][0])
-        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
-            self.move({curses.KEY_UP: -1, curses.KEY_DOWN: 1,
-                       curses.KEY_PPAGE: -page_size, curses.KEY_NPAGE: page_size}[key])
-        return True
-
-
 class UpdateCheck:
     def __init__(self, api):
         self.api = api
@@ -798,7 +312,7 @@ class UpdateCheck:
             result = self.api.check_updates()
         except ConfigError:
             try:
-                installed = self.api.get(ABOUT).get("product", "")
+                installed = self.api._exchange(ABOUT)[0].get("product", "")
             except ConfigError:
                 installed = ""
             result = {"status": "unavailable", "installed": installed}
@@ -814,111 +328,1112 @@ class UpdateCheck:
         return False
 
 
+
+# Navigation and editing have independent allowlists. New server fields never
+# become writable by being present in a response.
+MAX_RESPONSE = 1024 * 1024
+PAGE = "/api/config/page/"
+PRIVATE = "/api/config/message-utility/private_colors"
+STATS = "/api/config/statistics"
+GROUPS = {
+    "General": [
+        ("Board Identity", "general.board_identity", "Edit"),
+        ("Regional & Time", "general.regional_time", "Edit"),
+        ("Displays & Menus", "general.displays_menus", "Edit"),
+        ("System Information", "general.system_information", "Edit")],
+    "Messages": [
+        ("Groups & Local Echoes", "messages.local_echoes", "Partial"),
+        ("Clone Options", "messages.clone_permissions", "Web")],
+    "Files": [
+        ("Groups & Areas", "files.groups_areas", "Partial"),
+        ("Transfer Policy", "files.transfer_policy", "Edit"),
+        ("Security-level Count Rules", "files.count_rules", "View"),
+        ("Caller Exemptions", "files.caller_exemptions", "Edit")],
+    "Doors": [
+        ("Main Doors", "doors.manager", "View"),
+        ("Menu Doors", "general.door_commands", "View")],
+    "Chat": [("Chat Rooms", "chat.rooms", "Partial")],
+    "FTN Networking": [("Networks", "ftn.networks", "View")],
+    "System": [
+        ("Runtime Behavior", "system.runtime_behavior", "Edit"),
+        ("Nodes", "system.nodes", "Edit"),
+        ("System Password", "system.system_password", "Web"),
+        ("Event Sounds", "system.event_sounds", "Web")],
+    "Users & Access": [
+        ("Accounts", "users.accounts", "Partial"),
+        ("Security Levels", "users.security_levels", "View"),
+        ("New User Registration", "users.new_user_registration", "Edit"),
+        ("Caller Password Policy", "users.caller_password_policy", "Edit")],
+    "Connections": [
+        ("Telnet & SSH", "connections.telnet_ssh", "Edit"),
+        ("Caller Idle Limits", "connections.caller_idle_limits", "Edit"),
+        ("External Client", "connections.external_client", "Web")],
+    "Security": [
+        ("BBS Security", "security.botgate", "View"),
+        ("Connections", "security.connection_limits", "View"),
+        ("Failed Login Attempts", "security.throttle_recovery", "View"),
+        ("ClamAV", "security.clamav", "View"),
+        ("Web Access", "security.web_access", "Web")],
+    "Tools & Maintenance": [
+        ("Backup & Restore", "tools.backup_restore", "View"),
+        ("Scheduled Jobs", "tools.scheduled_jobs", "View"),
+        ("Logging", "tools.logging", "Edit"),
+        ("BBS Health Check", "tools.bbs_health", "Report")],
+}
+ROUTES = {key: (group, name, mode) for group, items in GROUPS.items()
+          for name, key, mode in items}
+GUIDE = {
+    "general.board_identity": "Each setting saves separately. Changing QWK ID invalidates older packets. Assigning a Sysop does not grant privileges or move mail.",
+    "general.regional_time": "Search by city or region. This changes BBS scheduling and timestamps only.",
+    "general.displays_menus": "Menu Preview and artwork review are in browser SFXConfig.",
+    "general.system_information": "The opening date and future statistics save separately. Neither resets history.",
+    "messages.local_echoes": "Use the browser to add, remove, reorder or move entries, or change retention.",
+    "files.groups_areas": "Use the browser for storage, backups, creation, deletion and advanced area settings.",
+    "files.transfer_policy": "Daily and ratio settings are saved with their counts. Scanning is separate under Security.",
+    "files.caller_exemptions": "These override transfer counts only. They never grant area access.",
+    "doors.manager": "Use browser SFXConfig for commands, credentials and changes to Doors and menus.",
+    "chat.rooms": "Edit an existing empty room. Use the browser to add or delete rooms. The entry room must stay enabled.",
+    "ftn.networks": "Use the browser for network setup, changes, imports, permissions and held mail.",
+    "system.runtime_behavior": "Changes the Linux service's startup choice only. Service registration is separate.",
+    "system.nodes": "Changing the count requires a restart. Use BBS Controls on the dashboard.",
+    "users.accounts": "Use the browser to create or delete accounts, reset passwords or change purge settings. Renaming or deactivating can disconnect an online caller.",
+    "users.caller_password_policy": "Changes require a BBS restart. Existing passwords are preserved.",
+    "connections.telnet_ssh": "Check active listeners after saving. Finger changes require a restart.",
+    "security.throttle_recovery": "Recent matching log entries only. The server does not list active delays. Review and clear a delay in the browser.",
+    "tools.backup_restore": "Backup job history only. Use the browser for verification, recovery and restore.",
+    "tools.bbs_health": "Stop the BBS first. The check creates a report only. It cannot repair or restore data.",
+}
+WRITABLE = {
+    "general.board_identity": "bbs_name",
+    "general.regional_time": "time_zone",
+    "general.system_information": "opening_date",
+    "general.displays_menus": "text_color input_color selected_text selected_background lightbars compact_footer legacy_message_pipe_colors quick_logon offer_igs offer_big offer_apc",
+    "files.transfer_policy": "maximum_upload_bytes lightbar_default daily_enabled daily_files ratio_enabled ratio_downloads ratio_uploads",
+    "files.caller_exemptions": "daily_exempt ratio_exempt",
+    "chat.rooms": "name enabled security_mode security_level sysop_only",
+    "system.runtime_behavior": "start_bbs_at_boot",
+    "system.nodes": "logical_nodes",
+    "users.new_user_registration": "allow_new_users",
+    "users.caller_password_policy": "strong_passwords",
+    "connections.telnet_ssh": "telnet_enabled telnet_address telnet_port ssh_enabled ssh_address ssh_port finger_enabled finger_port hostname_lookup",
+    "connections.caller_idle_limits": "caller_minutes login_seconds",
+    "tools.logging": "Runtime_size Runtime_archives Callers_size Callers_archives Attention_size Attention_archives",
+}
+CATALOGS = {"messages.local_echoes": (MESSAGES, "echoes", "echo"),
+            "files.groups_areas": (FILES, "areas", "area")}
+CAT_FIELDS = {"group": "name access enabled", "echo": "name access reading posting enabled pipe_colors",
+              "area": "name description access upload download enabled uploads_enabled downloads_sysop_only"}
+LIST_ROUTES = ("users.accounts", "files.caller_exemptions", "files.count_rules", "chat.rooms",
+               "users.security_levels", "general.door_commands")
+CALLERS = ("users.accounts", "files.caller_exemptions")
+DROP = {0:"None", 1:"XTRN.DAT", 2:"CHAIN.TXT", 3:"DOOR.SYS (52)", 4:"DORINFO#.DEF",
+        7:"SFDOORS.DAT", 8:"DOOR.SYS (31)", 9:"DOORFILE.SR", 10:"DORINFO1.DEF",
+        12:"DOOR32.SYS", 13:"BBSDEV.DRP", 14:"DOORDROP.INI"}
+FTN = {"links": "Connections", "echoes": "Message Echoes", "files": "File Echoes", "routes": "Routing & Polling"}
+FTN_DISPLAY = {
+    "networks": "name description enabled address additional_addresses default_link origin_line msg_netmail_enabled retention_days",
+    "links": "name enabled address host port tls poll_minutes contact_on_mail forward_via_link",
+    "echoes": "tag description local_name store_locally access_level read_level post_level require_real_name",
+    "files": "tag description file_area", "routes": "destination via_link flavor"}
+EMPTY = "(none)"
+
+
+def describe(value):
+    if value is None or value == "":
+        return EMPTY
+    if isinstance(value, list):
+        return ", ".join(map(str, value)) or EMPTY
+    return display_value(value)
+
+
+class Row(NamedTuple):
+    label: str
+    value: str = ""
+    link: tuple = ()
+    key: str = ""
+    help: str = ""
+
+
+class Page:
+    def __init__(self, location, title, mode="", data=None):
+        self.location = location
+        self.route = location[0]
+        self.title = title
+        self.mode = mode
+        self.data = data or {}
+        self.rows = []
+        self.controls = {}
+        self.selected = 0
+
+    def item(self, label, value="", link=(), key="", help=""):
+        self.rows.append(Row(label, str(value), link, key, help))
+
+    def show(self, data, keys):
+        for key in keys.split():
+            if key in data:
+                self.item(key.replace("_"," ").capitalize(), describe(data[key]))
+
+    def field(self, key, value, label="", help="", **spec):
+        label = label or key.replace("_"," ").capitalize()
+        self.controls[key] = dict(value=value, label=label, **spec)
+        self.item(label, formatted(self.controls[key], value), key=key, help=help)
+
+    def form(self, data):
+        enabled = set(WRITABLE.get(self.route, "").split()) if data.get("can_save", True) else set()
+        active = fields(data, "active_fields")
+        for f in data["fields"]:
+            key, val, label = f["key"], f["value"], f["label"]
+            if self.route == "tools.scheduled_jobs" and key not in EVENT_DISPLAY:
+                continue
+            hint = f.get("help", "")
+            if key in active and val != active[key]:
+                hint = "Active: " + formatted(f, active[key]) + "   " + hint
+            if key in enabled and not f.get("readonly") and key not in COUNTS:
+                self.field(**f)
+            else:
+                self.item(label, formatted(f, val), help=hint)
+            if key in enabled and self.rows[-1].key:
+                self.rows[-1] = self.rows[-1]._replace(help=hint)
+            if key in active and val != active[key]:
+                self.item("  Currently active", formatted(f, active[key]))
+
+
+COUNTS = ("daily_files", "ratio_downloads", "ratio_uploads")
+EVENT_DISPLAY = "event_name event_enabled event_months event_dates event_weekdays event_timing event_time event_exclusive event_cutoff event_wait event_startup event_missed event_warning".split()
+
+
+def formatted(spec, value):
+    for c in spec.get("choices", []):
+        if c["value"] == value:
+            return c["label"]
+    return describe(value)
+
+
+def read(api, path, **query):
+    return api._exchange(path + ("?" + urlencode(query) if query else ""))[0]
+
+
+def catalog(api, path, group=None):
+    query = {} if group is None else {"group": group}
+    page = read(api, path, **query)
+    key = "groups" if group is None else ("echoes" if path == MESSAGES else "areas")
+    items = list(page[key])
+    seen = set()
+    while page.get("next"):
+        cursor = page["next"]
+        marker = str(cursor)
+        if marker in seen or set(cursor) - {"group", "revision", "after_id", "after_order"}:
+            raise ConfigError("Catalog changed. Press R to refresh.")
+        seen.add(marker)
+        more = read(api, path, **{k:v for k,v in cursor.items() if v is not None})
+        if more["revision"] != page["revision"] or more["group"] != page["group"]:
+            raise ConfigError("Catalog changed. Press R to refresh.")
+        items.extend(more[key])
+        page = more
+    return page, items
+
+
+def catalog_screen(api, loc, title):
+    route, *args = loc
+    path, members, kind = CATALOGS[route]
+    page = Page(loc, title, "Partial")
+    if not args:
+        _, groups = catalog(api, path)
+        for group in groups:
+            page.item(group["name"], describe(group["enabled"]), (route, group["id"]))
+        return page
+    group = args[0]
+    listing, records = catalog(api, path, group if len(args) == 2 else None)
+    target = args[-1]
+    entry = next((r for r in records if r["id"] == target), None)
+    if not entry or not int(target):
+        raise ConfigError("Record no longer available. Go back and refresh.")
+    page.title = entry["name"]
+    if len(args) == 1:
+        kind = "group"
+        child, children = catalog(api, path, group)
+        if child["revision"] != listing["revision"]:
+            raise ConfigError("Catalog changed. Press R.")
+        for c in children:
+            page.item(str(c["number"]) + ". " + c["name"], describe(c["enabled"]), (route, group, c["id"]))
+    page.data = dict(action=kind, entry=entry, revision=listing["revision"], operation=listing["operation"])
+    for key in CAT_FIELDS[kind].split():
+        spec = {}
+        if key in ("access","reading","posting","upload","download"):
+            spec = dict(minimum=1, maximum=999, type="number")
+        label = {"access":"Access minimum", "reading":"Read minimum", "posting":"Post minimum",
+                 "upload":"Upload minimum", "download":"Download minimum",
+                 "pipe_colors":"Allow pipe colors","uploads_enabled":"Allow uploads",
+                 "downloads_sysop_only":"Downloads for Sysops only"}.get(key, key.capitalize())
+        if key == "downloads_sysop_only" and entry.get("kind") != 0:
+            page.item(label, describe(entry[key]))
+        else:
+            page.field(key, entry[key], label, **spec)
+    page.show(entry, "maximum_count maximum_age storage_path maximum_upload_bytes backup_contents own_description_edit ratio_uploads ratio_downloads sysop_review")
+    return page
+
+
+def ftn_screen(api, loc, title):
+    # Open a short-lived read snapshot. Never submit edits or request credentials.
+    route, *args = loc
+    page = Page(loc, title, "View")
+    if not args:
+        info = read(api, BINKP)
+        page.item("BinkP", "Paused" if info["paused"] else "Running" if info["running"] else "Stopped")
+        for key in ("classic","tls"):
+            page.item(key.upper()+" port", info[key+"_port"] if info[key+"_listening"] else "Not listening")
+    snapshot = api._exchange("/api/ftn/open", {})[0]
+    try:
+        network = args[0] if args else ""
+        part = args[1] if len(args) > 1 else "networks"
+        record = args[2] if len(args) > 2 else network if part == "networks" else ""
+        if part not in FTN_DISPLAY:
+            raise ConfigError("Unknown network view.")
+        page.title = (FTN.get(part, title) + (" / "+record if record else ""))
+        offset = 0
+        while True:
+            d = read(api, "/api/ftn/page", draft=snapshot["draft"], edit_revision=snapshot["edit_revision"],
+                     section=part, network=network if part != "networks" else "", record=record, offset=offset)
+            if record:
+                if part == "networks":
+                    for key, label in FTN.items():
+                        page.item(label, "View", (route, network, key))
+                page.show(d["values"], FTN_DISPLAY[part])
+                break
+            for r in d["rows"]:
+                page.item(r["id"], r["label"], (*loc, r["id"]))
+            if not d["next"]:
+                if not d["total"]:
+                    page.item("No entries configured")
+                break
+            if not d["rows"]:
+                raise ConfigError("Cannot advance network list.")
+            offset += len(d["rows"])
+    finally:
+        api._exchange("/api/ftn/discard", {"draft":snapshot["draft"]})
+    return page
+
+
+def records_screen(api, loc, title, mode):
+    route, *args = loc
+    page = Page(loc, title, mode)
+    if args and args[0] == "record":
+        record = args[1]
+        data = read(api, PAGE+route, record=record)
+        if str(data["record"]) != str(record) or str(record) == "0":
+            raise ConfigError("Selection changed. Return and refresh.")
+        page.data = data
+        if route == "users.accounts":
+            current = fields(data)
+            page.title = "Caller #" + str(record) + " / " + current["name"]
+            page.item("Connection", "Online" if data["account"]["online"] else "Offline")
+            state = data["account"]["state"]
+            for key in ("m","n","l","p","e","a"):
+                setting = CALLER_EDITS[key]
+                page.field(setting.key, current[setting.key], setting.label)
+            if state in CALLER_TRANSITIONS:
+                page.field("state", state, "Account status", "Changing status may disconnect a caller.")
+            else:
+                page.item("Account status", state)
+            if not data["can_save"]:
+                page.controls.clear()
+                page.rows = [r._replace(key="") for r in page.rows]
+            return page
+        page.title = title + " / " + next((r["name"] for r in data["records"]
+                                          if str(r["id"]) == str(record)), str(record))
+        page.form(data)
+        if route == "users.security_levels" and int(record) < 1000:
+            page.item("Message body line limit", describe(read(api,"/api/config/message-utility/line_limit",record=record)["value"]))
+        return page
+    prefix, offset = args if args else ("", 0)
+    data = api.callers(prefix, offset) if route in CALLERS else read(api, PAGE+route)
+    if route in CALLERS:
+        page.item("Find caller", prefix or "All callers", ("find",), help="Search by caller name or number.")
+    for r in data["records"]:
+        if str(r["id"]) != "0":
+            page.item(r["name"], "", (route, "record", r["id"]))
+    if route in CALLERS:
+        if offset:
+            page.item("Previous callers", "", ("replace",route,prefix,max(0,offset-32)))
+        if data["has_more"]:
+            page.item("Next callers", "", ("replace",route,prefix,offset+32))
+    if not data["records"]:
+        page.item("No matching records")
+    return page
+
+
+def show_requirements(page, item):
+    for prop in ("access","execution"):
+        rule = item.get(prop, {})
+        if "level" in rule:
+            mode = {0:"Minimum",1:"Maximum",2:"Exact"}.get(rule.get("mode"),"Level")
+            title = mode + " " + str(rule["level"])
+            page.item(prop.capitalize(),title + (" / Sysop only" if rule.get("sysop_only") else ""))
+
+
+def doors_screen(api, loc, title):
+    page = Page(loc, title, "View")
+    if len(loc) == 1:
+        data = read(api, DOORS)
+        for menu in data["menus"]:
+            page.item(menu["name"], "Menu", (loc[0],"menu",menu["id"]))
+        for door in data["doors"]:
+            page.item(door["name"], "Enabled" if door["enabled"] else "Disabled", (loc[0],"program",door["id"]))
+    elif loc[1] == "menu":
+        data = read(api, DOORS, menu=loc[2])
+        menu = next((r for r in data["menus"] if r["id"] == loc[2]),None)
+        if menu is None:
+            raise ConfigError("Door menu changed. Go back and refresh.")
+        page.title = menu["name"]
+        for e in data["entries"]:
+            page.item(str(e["number"])+". "+e["title"], "Menu" if e["kind"] else "Door",
+                      (loc[0],"menu" if e["kind"] else "program",e["target"]),help=e.get("description",""))
+        show_requirements(page,menu)
+    else:
+        door = read(api, "/api/config/doors/door/"+str(int(loc[2])))["entry"]
+        page.show(door,"name code enabled allow_multiple")
+        show_requirements(page,door)
+        remote = re.match(r"^\s*(rlogin|telnet)(?:\s|$)",door.get("command",""))
+        if remote:
+            page.item("Connection", "RLogin" if remote[1]=="rlogin" else "Telnet")
+        else:
+            page.item("Type", {0:"DOS",1:"Native"}.get(door.get("program_type"),"Unknown"))
+            page.item("I/O", {0:"Standard",1:"FOSSIL or UART",2:"UART",3:"FOSSIL",4:"Socket"}.get(door.get("io"),"Unknown"))
+            page.item("Drop file", DROP.get(door.get("drop_file"), "Legacy"))
+            page.item("Drop location", {0:"Node",1:"Startup",2:"Temporary"}.get(door.get("drop_location"),"Unknown"))
+            if door.get("drop_file")==14:
+                page.item("Encoding", "UTF-8" if door.get("doordrop_utf8") else "CP437")
+        page.item("Command and credentials","Web")
+    return page
+
+
+def failed_logins(api, page):
+    page.item("Recent log history", "No active delay list")
+    page.item("Login delays", read(api, PAGE+page.route)["activation"])
+    try:
+        log = read(api, "/api/control/logs")
+        for _ in range(32):
+            for entry in log["entries"]:
+                text = entry["message"]
+                if re.search(r"(password|login|logon|authentica|credential|throttl|sign.in)",text,re.I) and re.search(
+                        r"(fail|invalid|refus|deni|delay|wrong|incorrect|throttl|reject)", text,re.I):
+                    stamp = datetime.fromtimestamp(int(entry["utc"]),timezone.utc).strftime("%m-%d %H:%M UTC")
+                    page.item(stamp, text)
+            if int(log["next"]) >= int(log["newest"]) or not log["entries"]:
+                break
+            log = read(api, "/api/control/logs", epoch=log["epoch"], after=log["next"])
+            if log.get("reset"):
+                raise ConfigError("Runtime changed.")
+        else:
+            page.item("Log history truncated")
+        if len(page.rows) == 2:
+            page.item("No matching retained entries")
+    except ConfigError:
+        page.item("Live log unavailable", "Check Control Panel")
+
+
+def tools_screen(api, loc, title, mode):
+    page = Page(loc, title, mode)
+    route = loc[0]
+    if route == "tools.bbs_health":
+        d = read(api,"/api/maintenance")
+        if read(api,STATUS)["running"]:
+            page.item("Stop the BBS to run a report")
+        elif not d["active"]:
+            page.item("Run health check", "Report only", ("health",))
+        else:
+            page.item("Maintenance in progress", "R to refresh")
+        if d["kind"] == "health" and d["operation"] != "0":
+            page.show(d, "stage completed success detail report")
+            for f in d["findings"]:
+                page.item(f["subject"], f["state"], help=f["detail"]+" "+f["next"])
+        return page
+    if route == "tools.scheduled_jobs" and len(loc) == 1:
+        for i, label in enumerate(("Backup","Message Retention","Message Integrity"),1):
+            page.item(label, "Built-in", (route, "built-in",i))
+        for e in read(api, EVENTS)["records"]:
+            if str(e["id"]) != "0":
+                page.item(e["name"], "External", (route, "event",e["id"]))
+        return page
+    if len(loc) > 1 and loc[1] == "event":
+        d = read(api, EVENTS,record=loc[2])
+        page.form(d)
+        return page
+    d = read(api,PAGE+"tools.backup_schedule",record=loc[2] if len(loc)>1 else 1)
+    page.title = title if route == "tools.backup_restore" else d["job_title"].title() + " / schedule and history"
+    if route == "tools.backup_restore":
+        page.item("Backup schedule and history","View",help=GUIDE[route])
+    page.form(d)
+    page.show(d, "time_zone")
+    job = d["job_status"]
+    page.show(job, "active paused queued next_local last_local result detail")
+    for h in reversed(job["history"]):
+        page.item(h["started_local"], h["result"], help=h["detail"])
+    if not job["history"]:
+        page.item("No runs in history")
+    return page
+
+
+def build_page(api, loc):
+    route = loc[0]
+    if route == "root":
+        page = Page(loc, "Settings")
+        for group, items in GROUPS.items():
+            page.item(group, "", ("group",group), help=" / ".join(i[0] for i in items))
+        return page
+    if route == "group":
+        page = Page(loc, loc[1])
+        for name, key, mode in GROUPS[loc[1]]:
+            if key == "system.runtime_behavior" and sys.platform.startswith("freebsd"):
+                mode = "View"
+            page.item(name, mode, (key,), help=GUIDE.get(key,""))
+        return page
+    group, title, mode = ROUTES[route]
+    page = Page(loc, title, mode)
+    if mode == "Web":
+        if route == "security.web_access" and sys.platform.startswith("freebsd"):
+            page.item("FreeBSD management", "Loopback only")
+        else:
+            page.item("Open browser SFXConfig")
+            page.item(group, title)
+        return page
+    if route in CATALOGS:
+        return catalog_screen(api, loc, title)
+    if route in LIST_ROUTES:
+        return records_screen(api, loc, title, mode)
+    if route == "doors.manager":
+        return doors_screen(api, loc, title)
+    if route == "ftn.networks":
+        return ftn_screen(api, loc, title)
+    if route in ("tools.bbs_health","tools.backup_restore","tools.scheduled_jobs"):
+        return tools_screen(api, loc, title, mode)
+    if route == "security.throttle_recovery":
+        failed_logins(api, page)
+        return page
+    data = read(api, PAGE+route)
+    page.data = data
+    page.form(data)
+    if route == "general.board_identity":
+        data["assignment"] = read(api,SYSOP)
+        data["private"] = read(api,PRIVATE)
+        data["qwk"] = read(api,QWK)
+        page.field("sysop", data["assignment"]["assigned"], "System Sysop")
+        page.field("private", data["private"]["value"], "Private message pipe colors")
+        page.field("board_id", data["qwk"]["board_id"], "QWK ID", maximum=8)
+        page.field("maximum_messages", data["qwk"]["maximum_messages"], "Messages per QWK download",
+                   minimum=1, maximum=65535, type="number")
+    elif route == "general.system_information":
+        data["statistics"] = read(api,STATS)
+        page.field("statistics", data["statistics"]["exclude_sysop_statistics"], "Exclude Sysop from statistics")
+    elif route == "general.displays_menus":
+        page.item("Menu Preview","Web",help="Use Displays & Menus in browser SFXConfig.")
+    elif route == "system.runtime_behavior":
+        if not data["fields"]:
+            page.mode = "View"
+            page.item("Service startup","Unavailable on this board")
+        else:
+            page.item("Management via service",describe(data["service_invocation"]))
+    elif route == "connections.telnet_ssh":
+        status = board_status(api)
+        for key in ("telnet","ssh"):
+            page.item(key.upper()+" live port",status.get(key+"_port") or "Not listening")
+    elif route == "security.clamav":
+        page.show(read(api,"/api/antivirus"), "installed engine_version component_verified definitions_present definitions_verified scanning last_result diagnostic")
+    elif route == "security.botgate":
+        page.show(read(api,"/api/control/observations")["botgate"],"rules_ready rule_status feed_available feed_entries feed_result updating")
+    if route in ("connections.telnet_ssh","system.nodes","users.caller_password_policy"):
+        page.item("Activation", data.get("activation",""))
+    return page
+
+
+
+
+def allowed(page, key):
+    if key not in page.controls or page.mode not in ("Edit","Partial"):
+        return False
+    if page.route in CATALOGS:
+        return key in CAT_FIELDS[page.data["action"]].split()
+    if page.route == "users.accounts":
+        return key in {x.key for x in CALLER_EDITS.values()} | {"state"}
+    if page.route == "general.board_identity" and key in ("board_id","maximum_messages","private","sysop"):
+        return True
+    if page.route == "general.system_information" and key == "statistics":
+        return True
+    return key in WRITABLE.get(page.route,"").split()
+
+
+def save(api, page, key, value):
+    """One confirmed change, against the exact version shown to the Sysop."""
+    if not allowed(page,key):
+        raise ConfigError("View only. Use browser SFXConfig.")
+    board_status(api)
+    d, route = page.data, page.route
+    path = PAGE+route
+    if route == "users.accounts":
+        setting = next((x for x in CALLER_EDITS.values() if x.key == key),CALLER_STATE)
+        return api.save_caller(d,setting,value)
+    if key in ("maximum_messages","board_id"):
+        path = QWK
+        payload = {k:d["qwk"][k] for k in ("revision","operation","board_id","maximum_messages")}
+        payload[key] = value
+    elif key in ("private","sysop"):
+        path = SYSOP if key == "sysop" else PRIVATE
+        base = d["assignment" if key=="sysop" else "private"]
+        payload = {k:base[k] for k in ("kind","policy","revision","operation","record","record_revision")}
+        if key=="sysop":
+            payload.update(record=value["id"],value=value["id"],record_revision=value["revision"],
+                           assignment_revision=base["assignment_revision"])
+        else:
+            payload["value"] = value
+    elif key == "statistics":
+        path = STATS
+        payload = dict(revision=d["statistics"]["revision"],exclude_sysop_statistics=value)
+    elif route in CATALOGS:
+        path = CATALOGS[route][0].replace("/catalog","/change")
+        if int(d["entry"]["id"]) < 1 or int(d["entry"]["revision"]) < 1:
+            raise ConfigError("Only existing entries can be edited.")
+        payload = dict(d,entry={**d["entry"],key:value})
+    else:
+        values = fields(d)
+        if key == "daily_enabled":
+            values.update(daily_enabled=value is not None,daily_files=value)
+        elif key == "ratio_enabled":
+            down, up = value
+            values.update(ratio_enabled=down is not None,ratio_downloads=down,ratio_uploads=up)
+        else:
+            values[key] = value
+        payload = dict(revision=d["revision"],values=values)
+        if route in ("chat.rooms","files.caller_exemptions"):
+            if int(d["record"]) <= 0:
+                raise ConfigError("Choose an existing record.")
+            payload["record"] = d["record"]
+        if route == "files.caller_exemptions":
+            payload.update(kind="caller_exemption",record_revision=d["record_revision"],operation=d["operation"])
+            check = read(api,path,record=d["record"])
+            if not check.get("can_save") or check["record_name"] != d["record_name"]:
+                raise RefreshRequired("Caller changed. Refresh and review.")
+        if route == "files.transfer_policy":
+            payload.update(baseline=d["baseline"],operation=d["operation"])
+    try:
+        reply = api._exchange(path,payload,timeout=12)[0]
+    except HttpError as e:
+        if e.status in (400,409):
+            raise RefreshRequired(str(e)) from e
+        raise
+    if reply.get("ok") is not True:
+        raise RefreshRequired(reply.get("detail") or "Change unconfirmed. Read the saved values.")
+    return reply.get("detail") or "Saved."
+
+
+def report(api):
+    if board_status(api)["running"]:
+        raise ConfigError("Stop the BBS before running the health check.")
+    reply = api._exchange("/api/maintenance/start",{"kind":"health","archive":""})[0]
+    token = reply.get("operation")
+    if not token or token == "0":
+        raise ConfigError("Health check not accepted.")
+    until = monotonic()+20
+    while monotonic() < until:
+        current = read(api,"/api/maintenance")
+        if current["operation"] != token or current["kind"] != "health":
+            raise ConfigError("Report changed. Refresh to review the current operation.")
+        if current["completed"]:
+            return "Report ready." if current["success"] else "Review health findings and status."
+        sleep(0.15)
+    return "Check still in progress. R refreshes status."
+
+
+def choices(api, page, key):
+    if key == "time_zone":
+        return [(name,name) for name in read(api,"/api/config/time-zones")]
+    if key == "sysop":
+        base = page.data["assignment"]
+        part = base
+        items = []
+        while True:
+            if any(part[k]!=base[k] for k in ("assignment_revision","revision")):
+                raise RefreshRequired("Sysop list changed. Press R.")
+            items.extend((item["name"],item) for item in part["records"] if item["id"]!=base["assigned_id"])
+            if not part["has_more"]:
+                return items
+            part = read(api,SYSOP,offset=part["offset"]+32)
+    options = [(c["label"],c["value"]) for c in page.controls[key].get("choices",())]
+    if key in ("selected_text","selected_background"):
+        other = "selected_text" if key == "selected_background" else "selected_background"
+        options = [(label,value) for label,value in options if value & 7 != page.controls[other]["value"] & 7]
+    return options
+
+
+def setting_for(page, key):
+    if page.route == "users.accounts":
+        return next(x for x in CALLER_EDITS.values() if x.key == key)
+    f = page.controls[key]
+    fmt, size, limits = "text", f.get("maximum",64), ()
+    if key in ("daily_enabled","ratio_enabled"):
+        size, fmt = 16,"counts"
+    elif key=="description":
+        size, fmt = 256, "optional"
+    elif key in ("telnet_address","ssh_address"):
+        fmt = "ipv4"
+    elif f.get("type")=="number":
+        limits = (f["minimum"],f["maximum"])
+        size = len(str(limits[1]))
+    return EditSetting(PAGE+page.route,key,f["label"],size,limits,fmt)
+
+
+def count_input(key, text):
+    if text.strip().lower() == "off":
+        return None if key=="daily_enabled" else (None,None)
+    parts = text.strip().split("/")
+    if len(parts)!=(1 if key=="daily_enabled" else 2) or not all(
+            re.fullmatch("[0-9]{1,7}",x) and 1<=int(x)<=1000000 for x in parts):
+        raise ConfigError("Use 1 to 1000000 for each count, or Off.")
+    return int(parts[0]) if key=="daily_enabled" else tuple(map(int,parts))
+
+
+def current_value(page, key):
+    if key=="daily_enabled":
+        return fields(page.data)["daily_files"]
+    if key=="ratio_enabled":
+        d=fields(page.data)
+        return d["ratio_downloads"],d["ratio_uploads"]
+    return page.controls[key]["value"]
+
+
+def value_label(page, key, value):
+    if key in ("daily_enabled","ratio_enabled"):
+        if value is None or value==(None,None):
+            return "Off"
+        return "/".join(map(str,value)) if isinstance(value,tuple) else str(value)
+    if key=="sysop" and isinstance(value,dict):
+        return value["name"]
+    if key=="state":
+        return edit_value(CALLER_STATE,value)
+    return formatted(page.controls[key],value)
+
+
+WARNINGS = {
+    "board_id":"Older QWK and REP packets will no longer match.",
+    "sysop":"No privileges or old mail will be transferred.",
+    "state":"Deactivation can disconnect the selected caller.",
+    "strong_passwords":"A BBS restart is required.",
+    "logical_nodes":"A BBS restart is required.",
+    "finger_enabled":"A BBS restart is required.",
+    "finger_port":"A BBS restart is required.",
+    "daily_enabled":"Off clears the daily file count.",
+    "ratio_enabled":"Downloads per uploads. Off clears both counts.",
+}
+
+
+
+
+def move(index, key, size, step):
+    requested = {curses.KEY_UP:index-1, curses.KEY_DOWN:index+1,
+                 curses.KEY_PPAGE:index-step, curses.KEY_NPAGE:index+step,
+                 curses.KEY_HOME:0, curses.KEY_END:size-1}.get(key,index)
+    return max(0,min(size-1,requested))
+
+
 class Viewer:
     def __init__(self, screen, api, dashboard=False):
-        self.screen = screen
-        self.api = api
-        self.section = None
-        self.selected = 0
-        self.data = None
-        self.error = ""
-        self.identity = ()
-        self.summary_error = ""
-        self.help = False
-        self.choosing = False
-        self.draft = None
-        self.notice = ""
-        self.refresh_needed = False
-        self.catalog = []
-        self.callers = None
+        self.screen, self.api, self.dashboard = screen, api, dashboard
+        self.stack = [build_page(api, ("root",))]
+        self.notice = self.summary_error = ""
+        self.board_name = ""
         self.update_check = None
-        self.updates_open = False
-        self.dashboard = dashboard
-        screen.keypad(True)
+        self.state = "list"
+        self.key = ""
+        self.review_offset = 0
         curses.set_escdelay(180)
+        # Match the dashboard's muted pair. Some terminal descriptions omit dim.
+        self.preview_style = curses.A_DIM
+        if curses.has_colors() and curses.COLORS >= 16:
+            try:
+                curses.init_pair(3, 8, curses.COLOR_BLACK)
+                self.preview_style = curses.color_pair(3)
+            except curses.error:
+                pass
+        self.identity()
+
+    @property
+    def page(self):
+        return self.stack[-1]
+
+    def identity(self):
+        board_status(self.api)
+        self.board_name = fields(read(self.api,BOARD))["bbs_name"]
+
+    def load(self, loc=None, replace=False):
+        old = self.page
+        if not loc:
+            loc = old.location
+            replace = True
+        new = build_page(self.api, loc)
+        if not new.rows:
+            new.item("No entries")
+        if replace:
+            if loc == old.location:
+                selected = old.rows[old.selected]
+                new.selected = next((i for i,r in enumerate(new.rows)
+                                     if (selected.key and r.key==selected.key) or
+                                     (selected.link and r.link==selected.link)), min(old.selected,len(new.rows)-1))
+            self.stack[-1] = new
+        else:
+            self.stack.append(new)
+
+    def back(self):
+        if len(self.stack)==1:
+            return "exit"
+        self.stack.pop()
+        self.load()
+
+    def edit(self,key):
+        page = self.page
+        if not allowed(page,key):
+            raise ConfigError("This setting is read-only here.")
+        self.key, self.review_offset = key, 0
+        self.before = current_value(page,key)
+        options = choices(self.api,page,key)
+        if options or key in ("time_zone","sysop"):
+            if not options:
+                raise ConfigError("No other eligible choices are available.")
+            self.options = options
+            self.filter = ""
+            self.pick = next((i for i,(_,v) in enumerate(options) if v==self.before),0)
+            self.state = "choose"
+        elif key == "state":
+            self.propose(CALLER_TRANSITIONS[self.before][1])
+        elif type(self.before) is bool:
+            self.propose(not self.before)
+        else:
+            setting = setting_for(page,key)
+            text = value_label(page,key,self.before) if setting.format=="counts" else str(self.before)
+            self.draft = Draft(setting,self.before,"",text,len(text))
+            self.state = "input"
+
+    def propose(self,value):
+        if self.before == value:
+            self.state = "list"
+            self.notice = "No change."
+            return
+        self.proposed = value
+        self.state = "review"
+        self.review_offset = 0
+
+    def options_filtered(self):
+        return [(label,v) for label,v in self.options if self.filter.casefold().replace(" ","_") in label.casefold().replace(" ","_")]
+
+    def commit(self):
+        self.state = "list"
+        # Invalidate the edit view even on timeout. No automatic retries.
+        page = self.page
+        self.stack[-1] = self.blocked(page)
+        try:
+            if self.key == "health":
+                self.notice = report(self.api)
+            else:
+                detail = save(self.api,page,self.key,self.proposed)
+                self.notice = "Saved. " + detail
+        except ConfigError as exc:
+            self.notice = "Check saved values. " + str(exc)
+            return
+        try:
+            self.load(page.location,replace=True)
+            match = next((i for i,r in enumerate(self.page.rows) if r.key==self.key),None)
+            if match is not None:
+                self.page.selected = match
+                actual = current_value(self.page,self.key)
+                expected = self.proposed["name"] if self.key=="sysop" else self.proposed
+                if actual!=expected:
+                    self.notice = "Saved value differs. Review the current value. " + self.notice
+            if self.key == "bbs_name":
+                self.identity()
+        except ConfigError:
+            self.notice += " Refresh to see the current values."
+
+    @staticmethod
+    def blocked(page):
+        locked = Page(page.location,page.title,"Refresh")
+        locked.item("R Refresh before editing again")
+        return locked
+
+    def dialog_key(self, key, step):
+        if key==27 or (key==curses.KEY_F1 and self.state=="help"):
+            self.state="list"
+            return
+        if self.state=="updates":
+            if key in (ord("r"),ord("R")) and self.update_check.result is not None:
+                self.update_check=UpdateCheck(self.api)
+            return
+        if self.state in ("review","help","detail"):
+            if self.state=="review":
+                if key in (ord("y"),ord("Y")):
+                    self.commit()
+                    return
+                if key in (*ENTER,ord("n"),ord("N")):
+                    self.state="list"
+                    self.notice="Cancelled. No changes."
+                    return
+            self.review_offset=move(self.review_offset,key,self.line_count,step)
+            return
+        if self.state=="choose":
+            opts=self.options_filtered()
+            if key in ENTER:
+                if opts:
+                    self.propose(opts[self.pick][1])
+            elif key in (8,127,curses.KEY_BACKSPACE,21):
+                self.filter="" if key==21 else self.filter[:-1]
+                self.pick=0
+            elif 32<=key<=126:
+                self.filter=(self.filter+chr(key))[:128]
+                self.pick=0
+            else:
+                self.pick=move(self.pick,key,len(opts),step)
+            return
+        d=self.draft
+        if key not in ENTER:
+            d.type_key(key)
+        elif self.state=="find":
+            self.load((self.page.route,d.text.strip(),0),replace=True)
+            self.state="list"
+        elif d.setting.format=="counts":
+            self.propose(count_input(self.key,d.text))
+        else:
+            d.review()
+            self.propose(d.proposed)
+
+    def open(self,link):
+        if link[0]=="find":
+            self.draft=Draft(CALLER_FILTER,"","","",0)
+            self.state="find"
+        elif link[0]=="replace":
+            self.load(link[1:],replace=True)
+        elif link[0]=="health":
+            self.key="health"
+            self.review_offset=0
+            self.state="review"
+        else:
+            self.load(link)
+
+    def handle(self,key,step):
+        self.notice = ""
+        if self.state!="list":
+            self.dialog_key(key,step)
+            return
+        page=self.page
+        letter=chr(key).lower() if 0<=key<128 else ""
+        row=page.rows[page.selected]
+        if key==27:
+            return self.back()
+        if key==curses.KEY_F1:
+            self.state="help"
+            self.review_offset=0
+        elif letter=="r":
+            self.identity()
+            self.load()
+        elif page.route=="root" and letter=="d" and self.dashboard:
+            return "dashboard"
+        elif page.route=="root" and letter=="u":
+            if self.update_check is None or self.update_check.result is not None:
+                self.update_check=UpdateCheck(self.api)
+            self.state="updates"
+        elif page.route=="root" and letter=="c":
+            self.load(("users.accounts",))
+        elif page.route in CALLERS and letter=="f" and "record" not in page.location:
+            self.open(("find",))
+        elif page.route=="users.accounts" and page.controls and letter in (*CALLER_EDITS,"s"):
+            self.edit("state" if letter=="s" else CALLER_EDITS[letter].key)
+        elif key in ENTER or letter=="e":
+            if row.link:
+                self.open(row.link)
+            elif row.key:
+                self.edit(row.key)
+            else:
+                self.state="detail"
+                self.review_offset=0
+        else:
+            page.selected=move(page.selected,key,len(page.rows),step)
+
+    def section_help(self):
+        page=self.page
+        group,title,mode=ROUTES.get(page.route,("",page.title,""))
+        info=["Arrows move. PgUp/PgDn page. Home/End jump.",
+              "Enter opens a page or edits a marked setting.",
+              "R reloads saved values. Esc goes back.",
+              "Review changes before Y saves. Enter cancels.",
+              "Ctrl+U clears input. Saved and live values can differ."]
+        if group:
+            info.extend(["","Browser SFXConfig > "+group+" > "+title,GUIDE.get(page.route,"")])
+            if page.route=="system.runtime_behavior" and page.mode=="View":
+                info.append("The Linux startup preference is unavailable on this board.")
+            elif page.route=="security.web_access" and sys.platform.startswith("freebsd"):
+                info.append("FreeBSD management is loopback only.")
+            elif page.mode in ("View","Web"):
+                info.append("Changes are available in the browser only.")
+            if page.route=="users.accounts":
+                info.extend(["F finds a caller. M name, N real name, L location.",
+                             "P phone, E email, A level, S deactivate/reactivate."])
+        else:
+            info.extend(["","Edit: settings available here. Partial: selected edits.",
+                         "View: read only. Web: use browser SFXConfig.",
+                         "From Settings: D dashboard, U updates, C Caller Editor.",
+                         "Use the Control Panel for first-run setup."])
+        return info
+
+    def detail_lines(self):
+        if self.state=="help":
+            return self.section_help()
+        page=self.page
+        if self.state=="detail":
+            row=page.rows[page.selected]
+            return [row.label,row.value,"",row.help,GUIDE.get(page.route,"")]
+        if self.key=="health":
+            return ["Run BBS Health Check?",GUIDE["tools.bbs_health"]]
+        return [page.title,page.controls[self.key]["label"],"",
+                "Saved:    "+value_label(page,self.key,self.before),
+                "Proposed: "+value_label(page,self.key,self.proposed),"",
+                WARNINGS.get(self.key,"Disconnects an online caller." if self.key=="name" and page.route=="users.accounts" else "")]
+
+    def bar(self,y,label,selected,width):
+        style=curses.A_REVERSE if selected else curses.A_NORMAL
+        self.text(y,3," "*width,style,limit=width)
+        clipped=terminal_text(label,width-2)
+        if len(clipped)<len(label):
+            label=terminal_text(label,width-5).rstrip()+"..."
+        self.text(y,4,label,style,limit=width-2)
+
+    def render(self):
+        h,w=self.screen.getmaxyx()
+        self.screen.erase()
         try:
             curses.curs_set(0)
         except curses.error:
             pass
-
-    def refresh_identity(self):
-        try:
-            self.identity = get_board(self.api).rows
-            self.summary_error = ""
-        except (ConfigError, KeyError, TypeError):
-            self.summary_error = "Board identity unavailable. Press R to retry."
-
-    def load(self):
-        self.data = None
-        self.error = ""
-        self.notice = ""
-        try:
-            self.data = SECTIONS[self.section][2](self.api)
-            if self.section == 0:
-                self.identity = self.data.rows
-                self.summary_error = ""
-        except ConfigError as error:
-            self.error = str(error)
-        except (KeyError, TypeError, IndexError):
-            self.error = "SFX did not return the expected values for this section."
-        self.refresh_needed = bool(self.error)
-
-    def begin_edit(self, setting):
-        self.choosing = False
-        try:
-            page = self.api.get(setting.path)
-            if self.section in (0, 1) and self.data.revision != page["revision"]:
-                raise RefreshRequired("Settings changed elsewhere. Press R to refresh before editing.")
-            previous = fields(page)[setting.key]
-            value = display_value(previous)
-            self.draft = Draft(setting, previous, page["revision"], value, len(value))
-        except (ConfigError, KeyError) as error:
-            self.refresh_needed = True
-            self.notice = str(error) if isinstance(error, ConfigError) else "The setting is unavailable."
-
-    def save_edit(self):
-        draft = self.draft
-        try:
-            result = self.api.save(draft.setting, draft.revision, draft.proposed)
-        except RefreshRequired as error:
-            self.draft = None
-            self.refresh_needed = True
-            self.notice = str(error)
+        if w<60 or h<20:
+            self.text(0,0,"Resize to at least 60x20. Esc goes back.")
+            self.screen.refresh()
             return
-        except ConfigError as error:
-            draft.proposed = None
-            draft.error = str(error)
-            return
-        self.draft = None
-        self.load()
-        self.notice = result
-        if self.error:
-            self.notice = "Settings saved. Press R to read them again."
-        elif self.section == 1 and self.data.restart_pending:
-            self.notice = "Settings saved. Restart from Dashboard > BBS Controls."
-
-    def editing_key(self, key):
-        if key == 27:
-            self.choosing = False
-            self.draft = None
-        elif self.choosing:
-            for letter, setting in EDIT_MENUS[self.section]:
-                if key in (ord(letter), ord(letter.lower())):
-                    self.begin_edit(setting)
-                    break
-        elif self.draft.proposed is not None:
-            if key in (ord("y"), ord("Y")):
-                self.save_edit()
-            elif key in ENTER:
-                self.draft.proposed = None
-        elif key in ENTER:
-            try:
-                self.draft.review()
-                self.draft.error = ""
-            except ConfigError as error:
-                self.draft.error = str(error)
+        page=self.page
+        self.text(1,3,">>>>",curses.A_DIM)
+        self.text(1,8,"SFXConfig",curses.A_BOLD)
+        self.text(1,18,"<<<<  "+VERSION,curses.A_DIM)
+        self.text(1,max(31,w-32),self.board_name,limit=28)
+        self.rule(2)
+        footer="Esc Back"
+        hint=""
+        count=h-11
+        if self.state=="list":
+            root=page.route=="root"
+            left=min(36,w//2) if not root else min(28,w//2-1)
+            self.text(4,4,page.title,curses.A_BOLD,limit=w-21 if not root else left-1)
+            if root:
+                self.text(4,left+5,"Configuration",curses.A_BOLD)
+            else:
+                self.text(4,w-16,page.mode,curses.A_BOLD)
+            first=page.selected//count*count
+            for y,r in enumerate(page.rows[first:first+count],6):
+                focus=y-6+first==page.selected
+                self.bar(y,r.label,focus,left)
+                if not root:
+                    self.text(y,left+4,("* " if r.key else "  ")+r.value,curses.A_BOLD if focus else curses.A_NORMAL)
+            row=page.rows[page.selected]
+            if root:
+                for y,(name,_,_) in enumerate(GROUPS[row.label],6):
+                    self.text(y,left+5,name,self.preview_style)
+                hint="Enter opens "+row.label+".  C Caller Editor"
+                footer=("D Dashboard   " if self.dashboard else "")+"U Updates   Enter Open   F1 Help   Esc Exit"
+            else:
+                hint=row.help or (row.label+"  "+row.value if row.value else GUIDE.get(page.route,""))
+                if len(terminal_text(row.label,left-2))<len(row.label):
+                    hint=row.label+"  "+(row.help or row.value)
+                footer="Enter "+("Edit" if row.key else "Open" if row.link else "Details")+"   R Refresh   F1 Help   Esc Back"
+                if page.route in CALLERS and "record" not in page.location:
+                    footer="F Find   Enter Open   R Refresh   F1 Help   Esc Back"
+            if len(page.rows)>count:
+                self.text(3,w-18,f"{page.selected+1} / {len(page.rows)}",curses.A_DIM)
+        elif self.state=="updates":
+            self.draw_updates(w)
+            if self.update_check.result is not None:
+                footer="R Check Again   Esc Back"
+        elif self.state in ("review","detail","help"):
+            name={"review":"Review change","detail":"Details","help":"SFXConfig Help"}[self.state]
+            self.text(4,4,name,curses.A_BOLD)
+            lines=[]
+            for line in self.detail_lines():
+                lines.extend(split_lines(line,w-9) or [""])
+            self.line_count=max(1,len(lines)-count+1)
+            self.review_offset=min(self.review_offset,self.line_count-1)
+            for y,line in enumerate(lines[self.review_offset:self.review_offset+count],6):
+                self.text(y,4,line)
+            if len(lines)>count:
+                hint="Up/Down scroll   "+str(self.review_offset+1)+" / "+str(self.line_count)
+            if self.state=="review":
+                footer="Y Confirm   N/Enter Cancel   Esc Back"
+        elif self.state=="choose":
+            self.text(4,4,"Find: "+self.filter[-(w-12):],curses.A_BOLD)
+            opts=self.options_filtered()
+            first=self.pick//count*count
+            for y,(label,v) in enumerate(opts[first:first+count],6):
+                self.bar(y,label,y-6+first==self.pick,w-7)
+            if not opts:
+                self.text(6,4,"No matching choices.")
+            hint="Type to filter. Ctrl+U clears the search."
+            footer="Arrows Select   Enter Review   Esc Cancel"
         else:
-            self.draft.type_key(key)
+            d=self.draft
+            self.text(4,4,d.setting.label,curses.A_BOLD)
+            if self.state!="find":
+                self.text(6,4,"Currently saved: "+value_label(page,self.key,self.before))
+            start=max(0,d.cursor-(w-12))
+            shown=d.text[start:start+w-10]
+            self.text(8,4,shown.ljust(w-10),curses.A_REVERSE)
+            if d.setting.format=="counts":
+                hint="Daily files or Off" if self.key=="daily_enabled" else "Downloads/uploads (e.g. 5/1) or Off"
+            elif d.setting.bounds:
+                hint="Range: %s to %s"%d.setting.bounds
+            elif d.setting.key=="opening_date":
+                hint="Use YYYY-MM-DD."
+            footer="Ctrl+U Clear   Enter "+("Find" if self.state=="find" else "Review")+"   Esc Cancel"
+        self.rule(h-5)
+        for y,line in enumerate(split_lines(self.notice or self.summary_error or hint,w-8)[:2],h-4):
+            self.text(y,4,line,curses.A_BOLD if self.notice else curses.A_NORMAL)
+        self.rule(h-2)
+        self.text(h-1,2,footer,curses.A_BOLD)
+        if self.state in ("input","find"):
+            try:
+                curses.curs_set(1)
+                self.screen.move(8,4+d.cursor-start)
+            except curses.error:
+                pass
+        self.screen.refresh()
+
+    def run(self):
+        self.screen.keypad(True)
+        self.screen.clearok(True)
+        while True:
+            self.render()
+            polling = self.state=="updates" and self.update_check.result is None
+            self.screen.timeout(120 if polling else -1)
+            try:
+                key=self.screen.get_wch()
+            except curses.error:
+                if not polling:
+                    raise
+                self.update_check.poll()
+                continue
+            if isinstance(key,str):
+                key=ord(key)
+            h,w=self.screen.getmaxyx()
+            if key==curses.KEY_RESIZE or (min(h-20,w-60)<0 and key!=27):
+                continue
+            try:
+                result=self.handle(key,max(1,h-11))
+                if result:
+                    return None if result=="exit" else result
+            except (ConfigError,KeyError,TypeError,ValueError,IndexError) as e:
+                self.notice=str(e) if isinstance(e,ConfigError) else "Unexpected board response. Refresh or reopen."
+
+
 
     def text(self, row, col, value, style=curses.A_NORMAL, *, limit=None):
         height, width = self.screen.getmaxyx()
@@ -938,197 +1453,6 @@ class Viewer:
             self.screen.hline(row, 3, curses.ACS_HLINE, width - 6, curses.A_DIM)
         except curses.error:
             pass
-
-    def footer(self, row, bindings):
-        col = 3
-        for name, action in bindings:
-            self.text(row, col, name, curses.A_BOLD)
-            self.text(row, col + len(name) + 1, action)
-            col += len(name) + len(action) + 3
-
-    def render(self):
-        height, width = self.screen.getmaxyx()
-        cursor = None
-        self.screen.erase()
-        if width < 60 or height < 20:
-            self.text(0, 0, "Resize to 60 columns x 20 rows. Esc returns.")
-        else:
-            self.text(1, 3, ">>>>", curses.A_DIM)
-            self.text(1, 8, "SFXConfig", curses.A_BOLD)
-            self.text(1, 18, "<<<<", curses.A_DIM)
-            self.text(1, 24, VERSION, curses.A_DIM)
-            if self.identity:
-                # Find the space occupied by the title in terminal cells.
-                name = terminal_text(self.identity[0][1], width - 35)
-                cells = sum(0 if combining(c) else (2 if east_asian_width(c) in "FW" else 1)
-                            for c in name)
-                self.text(1, width - 3 - cells, name)
-            self.rule(2)
-            if self.help:
-                self.draw_help(width)
-            elif self.updates_open:
-                self.draw_updates(width)
-            elif self.callers:
-                cursor, caller_bindings = self.draw_caller(height, width)
-            elif self.choosing:
-                self.text(4, 5, f"Edit {SECTIONS[self.section][0]}", curses.A_BOLD)
-                for row, (letter, setting) in enumerate(EDIT_MENUS[self.section], 7):
-                    self.text(row, 5, f"[{letter}] {setting.label}")
-            elif self.draft:
-                cursor = self.draw_editor(width)
-            elif self.catalog:
-                self.draw_catalog(height)
-            elif self.section is None:
-                self.draw_menu(height, width)
-            else:
-                self.draw_section()
-                if self.notice:
-                    for row, line in enumerate(split_lines(self.notice, width - 10)[:2], height - 5):
-                        self.text(row, 5, line, curses.A_BOLD)
-            self.rule(height - 3)
-            if self.help:
-                bindings = (("Esc", "Back"),)
-            elif self.updates_open:
-                bindings = (("R", "Check Again"), ("Esc", "Back")) if self.update_check.result else (("Esc", "Back"),)
-            elif self.callers:
-                bindings = caller_bindings
-            elif self.choosing:
-                bindings = (("Esc", "Back"),)
-            elif self.draft and self.draft.proposed is not None:
-                bindings = (("Y", "Save"), ("Enter", "Keep Editing"), ("Esc", "Cancel"))
-            elif self.draft:
-                bindings = (("Enter", "Review"), ("Ctrl+U", "Clear"), ("Esc", "Cancel"))
-            elif self.catalog:
-                bindings = (("Up/Down", "Select"), ("PgUp/Dn", "Page"), ("Esc", "Back"))
-                if self.catalog[-1].items and self.catalog[-1].items[self.catalog[-1].selected].source:
-                    bindings = (("Enter", "Open"), *bindings)
-            elif self.section is None:
-                bindings = (("U", "Updates"), ("Enter", "Open"), ("F1", "Help"), ("Esc", "Exit"))
-                if self.dashboard:
-                    bindings = (("D", "Dashboard"), *bindings)
-            else:
-                bindings = (("R", "Refresh"), ("F1", "Help"), ("Esc", "Back"))
-                if self.section in EDIT_MENUS and not self.refresh_needed:
-                    bindings = (("E", "Edit"), *bindings)
-                if self.section in (3, 4, 5):
-                    bindings = (("B", "Browse"), *bindings)
-                if self.section == 2:
-                    bindings = (("C", "Caller Editor"), *bindings)
-            self.footer(height - 2, bindings)
-        try:
-            curses.curs_set(int(cursor is not None))
-            if cursor:
-                self.screen.move(*cursor)
-        except curses.error:
-            pass
-        self.screen.noutrefresh()
-        curses.doupdate()
-
-    def draw_editor(self, width, draft=None, title=None, context=""):
-        draft = draft or self.draft
-        if context:
-            self.text(5, 5, context)
-        if draft.proposed is not None:
-            self.text(4, 5, f"Review {draft.setting.label}", curses.A_BOLD)
-            for row, label, value in ((6, "Currently saved", draft.previous),
-                                      (11, "Proposed", draft.proposed)):
-                self.text(row, 5, label)
-                for offset, line in enumerate(split_lines(edit_value(draft.setting, value), width - 10), 1):
-                    self.text(row + offset, 7, line, curses.A_BOLD)
-            if draft.setting == NODE_COUNT and self.data.running:
-                self.text(15, 5, "The new node count takes effect after a BBS restart.")
-            elif draft.setting.path == CONNECTIONS and self.data.running:
-                self.text(15, 5, "Check the listening address after saving.")
-            elif draft.setting == CALLER_NAME:
-                self.text(15, 5, "Renaming disconnects any active sessions.")
-            elif draft.setting == CALLER_STATE:
-                if draft.proposed == "locked":
-                    self.text(14, 5, "Active sessions disconnect.")
-                    self.text(15, 5, "Login is blocked until reactivated.")
-                else:
-                    self.text(15, 5, "Normal login and access checks still apply.")
-            return None
-        self.text(4, 5, title or f"Edit {draft.setting.label}", curses.A_BOLD)
-        span = width - 15
-        start = max(0, draft.cursor - span + 1)
-        self.text(7, 5, "<" if start else "[")
-        self.text(7, 7, draft.text[start:start + span].ljust(span), curses.A_REVERSE)
-        self.text(7, span + 8, ">" if start + span < len(draft.text) else "]")
-        if draft.setting == TIME_ZONE:
-            self.text(9, 5, "Example   America/Los_Angeles or Etc/UTC", curses.A_DIM)
-        elif draft.setting.format == "color":
-            self.text(9, 5, "Enter a color number", curses.A_DIM)
-            for number in range(1, 16):
-                row, column = divmod(number - 1, 3)
-                self.text(10 + row, 5 + column * 18, f"{number:2} {ANSI_COLORS[number]}", limit=18)
-        elif draft.setting.bounds:
-            low, high = draft.setting.bounds
-            self.text(9, 5, f"Accepted range   {low} to {high}", curses.A_DIM)
-        elif draft.setting.format == "switch":
-            self.text(9, 5, "Enter On or Off", curses.A_DIM)
-        elif draft.setting.format == "ipv4":
-            self.text(9, 5, "Example   127.0.0.1 or 0.0.0.0", curses.A_DIM)
-        if draft.error:
-            error_row = 15 if draft.setting.format == "color" else 12
-            for row, line in enumerate(split_lines(draft.error, width - 10)[:2], error_row):
-                self.text(row, 5, line, curses.A_BOLD)
-        return (7, 7 + draft.cursor - start)
-
-    def draw_caller(self, height, width):
-        editor = self.callers
-        back = ("Esc", "Back")
-        help_key = ("F1", "Help")
-        if editor.search:
-            cursor = self.draw_editor(width, editor.search, "Find caller", "Enter a name prefix or user number.")
-            return cursor, (("Enter", "Find"), ("Ctrl+U", "Clear"), back)
-        if editor.draft:
-            page = editor.page
-            label = f"Caller #{editor.record}  {fields(page)['name']}"
-            bindings = ((("Y", "Save"), ("Enter", "Keep Editing"), ("Esc", "Cancel"))
-                        if editor.draft.proposed is not None else
-                        (("Enter", "Review"), ("Ctrl+U", "Clear"), ("Esc", "Cancel")))
-            if editor.draft.setting == CALLER_STATE:
-                bindings = (("Y", "Apply"), ("Esc", "Cancel"))
-            return self.draw_editor(width, editor.draft, context=label), bindings
-        if editor.record is not None:
-            self.text(4, 5, f"Caller #{editor.record}", curses.A_BOLD)
-            if editor.page:
-                saved = fields(editor.page)
-                account = editor.page["account"]
-                state = account.get("state", "unavailable")
-                edit = ("", "", "") if editor.refresh_needed else ("[N] ", "[L] ", "[A] ")
-                details = (("Caller", saved["name"]), ("Status", edit_value(CALLER_STATE, state)),
-                           ("Connection", "Online" if account.get("online") else "Offline"),
-                           (edit[0] + "Real name", saved["real_name"]),
-                           (edit[1] + "Location", saved["location"]),
-                           (edit[2] + "Assigned level", saved["security_level"]))
-                for row, (label, value) in enumerate(details, 6):
-                    self.text(row, 5, label)
-                    self.text(row, 25, value if value != "" else "(blank)")
-                if not editor.refresh_needed:
-                    self.text(13, 5, "[M] Rename")
-                    if state in CALLER_TRANSITIONS:
-                        action, _ = CALLER_TRANSITIONS[state]
-                        self.text(13, 20, "[S] " + action.capitalize())
-            for row, line in enumerate(split_lines(editor.notice, width - 10)[:2], height - 5):
-                self.text(row, 5, line, curses.A_BOLD)
-            return None, (("R", "Refresh"), help_key, back)
-
-        self.text(4, 5, "Caller Editor", curses.A_BOLD)
-        self.text(5, 5, f"Find  {editor.prefix or 'All callers'}", curses.A_DIM)
-        capacity = height - 10
-        first = (editor.selected // capacity) * capacity
-        for index, (_, name) in enumerate(editor.records[first:first + capacity], first):
-            style = curses.A_REVERSE if index == editor.selected else curses.A_NORMAL
-            self.text(6 + index - first, 5, name, style)
-        if editor.records:
-            end = min(first + capacity, len(editor.records))
-            status = f"{editor.offset + first + 1}-{editor.offset + end}"
-            status += "  More below" if editor.more or end < len(editor.records) else ""
-        else:
-            status = "No callers found."
-        self.text(height - 4, 5, editor.notice or status)
-        return None, (("F", "Find"), ("Enter", "Open"), ("PgUp/Dn", "Page"), help_key, back)
 
     def draw_updates(self, width):
         self.text(4, 5, "Check for updates", curses.A_BOLD)
@@ -1151,243 +1475,6 @@ class Viewer:
             self.text(11, 5, "Release page")
             for row, line in enumerate(split_lines(result["release"], width - 10)[:3], 12):
                 self.text(row, 5, line)
-
-    def draw_menu(self, height, width):
-        description_col = max(29, (width * 2) // 5)
-        bar_width = description_col - 7
-        self.text(4, 5, "Settings", curses.A_BOLD)
-        self.text(4, description_col, "Configuration", curses.A_BOLD)
-        for index, (title, description, _) in enumerate(SECTIONS):
-            selected = index == self.selected
-            self.text(6 + index, 4, f" {title:<{bar_width}} ",
-                      curses.A_REVERSE if selected else curses.A_NORMAL)
-            self.text(6 + index, description_col, description,
-                      curses.A_BOLD if selected else curses.A_DIM)
-        self.rule(height - 5)
-        if self.summary_error:
-            self.text(height - 4, 5, self.summary_error)
-        elif self.identity:
-            self.text(height - 4, 5, "BBS name  " + self.identity[0][1],
-                      limit=description_col - 6)
-            self.text(height - 4, description_col, "Time zone  " + self.identity[2][1])
-
-    def draw_help(self, width):
-        title = "Caller Editor Help" if self.callers else "SFXConfig Help"
-        self.text(4, 5, title, curses.A_BOLD)
-        if self.callers:
-            lines = [
-                "F finds a caller. M renames the account.",
-                "S deactivates or reactivates an account.",
-                "N edits real name. L edits location. A sets level.",
-                "R refreshes the record. Esc returns.",
-                "",
-                "Browser SFXConfig > Users & Access",
-                "Accounts creates accounts, resets passwords and deletes accounts.",
-                "Security Levels edits shared level definitions.",
-            ]
-        else:
-            lines = [
-                "Arrows select. Enter opens. R refreshes.",
-                "E edits supported settings. B opens catalogs.",
-                "U checks for updates. C opens Caller Editor.",
-                "Running values apply to the current session.",
-                "Saved values come from the board configuration.",
-                "",
-                "Use the browser Control Panel for first-run setup.",
-                "Use browser SFXConfig for backup and restore,",
-                "FTN setup, and catalog editing.",
-            ]
-            if self.dashboard:
-                lines.insert(3, "D opens the dashboard from Settings.")
-        row = 6
-        for line in lines:
-            for part in split_lines(line, width - 10) or [""]:
-                self.text(row, 5, part)
-                row += 1
-
-    def draw_catalog(self, height):
-        current = self.catalog[-1]
-        capacity = height - 10
-        first = (current.selected // capacity) * capacity
-        self.text(4, 5, current.title, curses.A_BOLD)
-        if not current.items:
-            self.text(6, 5, "No entries.")
-        for index, item in enumerate(current.items[first:first + capacity], first):
-            style = curses.A_REVERSE if index == current.selected else curses.A_NORMAL
-            self.text(6 + index - first, 5, item.title, style)
-        self.text(height - 4, 5, self.notice or
-                  (f"{first + 1}-{min(first + capacity, len(current.items))} of {len(current.items)}"
-                   if current.items else ""))
-
-    def catalog_key(self, key, height):
-        current = self.catalog[-1]
-        if key == 27:
-            self.catalog.pop()
-            self.notice = ""
-        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
-            moves = {curses.KEY_UP: -1, curses.KEY_DOWN: 1,
-                     curses.KEY_PPAGE: -(height - 10), curses.KEY_NPAGE: height - 10}
-            current.selected = max(0, min(current.selected + moves[key], len(current.items) - 1))
-            self.notice = ""
-        elif key in ENTER and current.items and current.items[current.selected].source:
-            try:
-                self.catalog.append(open_catalog(self.api, current.items[current.selected]))
-                self.notice = ""
-            except (ConfigError, KeyError, TypeError) as error:
-                self.notice = str(error) if isinstance(error, ConfigError) else "Unable to read this list."
-
-    def draw_section(self):
-        self.text(4, 5, SECTIONS[self.section][0], curses.A_BOLD)
-        if self.error:
-            for i, row in enumerate(split_lines(self.error, self.screen.getmaxyx()[1] - 10)):
-                self.text(6 + i, 5, row)
-            return
-        if self.section == 0:
-            for i, (label, saved, active) in enumerate(self.data.rows):
-                row = 6 + 3 * i
-                self.text(row, 5, label, curses.A_BOLD)
-                for offset, part in enumerate(split_lines(saved, self.screen.getmaxyx()[1] - 8)[:2], 1):
-                    self.text(row + offset, 7, part)
-                if saved != active and self.screen.getmaxyx()[0] >= 24:
-                    self.text(16 + i, 5, f"Active {label.lower()}  {active}", curses.A_DIM)
-        elif self.section == 1:
-            self.draw_nodes()
-        else:
-            self.draw_settings()
-
-    def draw_settings(self):
-        running_visible = any(len(entry) == 3 and entry[1] != entry[2] for entry in self.data)
-        _, width = self.screen.getmaxyx()
-        value_col = 33 if width >= 76 else 29
-        running_col = (value_col + width) // 2
-        if running_visible:
-            self.text(6, value_col, "Saved", curses.A_DIM)
-            self.text(6, running_col, "Active", curses.A_DIM)
-        for row, entry in enumerate(self.data, 7):
-            label, saved, *active = entry
-            self.text(row, 5, label, limit=value_col - 6)
-            limit = running_col - value_col - 2 if running_visible and active else None
-            self.text(row, value_col, display_value(saved), curses.A_BOLD, limit=limit)
-            if running_visible and active:
-                self.text(row, running_col, display_value(active[0]))
-
-    def draw_nodes(self):
-        running, active, saved, connections, _, pending = self.data
-        self.text(6, 5, "Caller nodes", curses.A_BOLD)
-        self.text(7, 5, "Running now")
-        self.text(7, 23, str(active) if running else "BBS stopped")
-        self.text(8, 5, "Saved")
-        self.text(8, 23, str(saved))
-        if pending:
-            self.text(9, 5, "BBS restart pending", curses.A_BOLD)
-        self.text(11, 5, "Connections", curses.A_BOLD)
-        self.text(12, 16, "Saved address", curses.A_DIM)
-        self.text(12, 36, "Listening address", curses.A_DIM)
-        for i, (label, endpoint, current, state) in enumerate(connections):
-            row = 13 + i
-            self.text(row, 5, label)
-            self.text(row, 16, endpoint)
-            self.text(row, 36, current if current != "-" else state)
-
-    def run(self):
-        self.screen.keypad(True)
-        self.screen.timeout(-1)
-        self.screen.clearok(True)
-        self.refresh_identity()
-        self.render()
-        while True:
-            polling = self.updates_open and self.update_check.result is None
-            self.screen.timeout(100 if polling else -1)
-            try:
-                key = self.screen.get_wch()
-            except curses.error:
-                if not polling:
-                    raise
-                key = None
-            if self.update_check and self.update_check.poll() and self.updates_open:
-                self.render()
-            if key is None:
-                continue
-            if isinstance(key, str):
-                key = ord(key)
-            if key == curses.KEY_RESIZE:
-                self.render()
-                continue
-            height, width = self.screen.getmaxyx()
-            if (width < 60 or height < 20) and key != 27:
-                continue
-            if self.help:
-                if key in (27, curses.KEY_F1):
-                    self.help = False
-                    self.render()
-                continue
-            if self.callers and key == curses.KEY_F1:
-                self.help = True
-                self.render()
-                continue
-            if self.updates_open:
-                if key == 27:
-                    self.updates_open = False
-                elif key in (ord("r"), ord("R")) and self.update_check.result is not None:
-                    self.update_check = UpdateCheck(self.api)
-                else:
-                    continue
-                self.render()
-                continue
-            if self.callers:
-                if not self.callers.handle(key, max(1, height - 10)):
-                    self.callers = None
-                self.render()
-                continue
-            if self.choosing or self.draft:
-                self.editing_key(key)
-                self.render()
-                continue
-            if self.catalog:
-                self.catalog_key(key, height)
-                self.render()
-                continue
-            if key == 27:
-                if self.section is None:
-                    return
-                self.section = None
-                self.notice = ""
-            elif key == curses.KEY_F1:
-                self.help = True
-            elif self.section is None and key in (curses.KEY_UP, curses.KEY_DOWN):
-                step = -1 if key == curses.KEY_UP else 1
-                target = min(max(0, self.selected + step), len(SECTIONS) - 1)
-                if self.selected == target:
-                    continue
-                self.selected = target
-            elif self.section is None and key in ENTER:
-                self.section = self.selected
-                self.load()
-            elif self.section is None and self.dashboard and key in (ord("d"), ord("D")):
-                return "dashboard"
-            elif self.section is None and key in (ord("u"), ord("U")):
-                if self.update_check is None or self.update_check.result is not None:
-                    self.update_check = UpdateCheck(self.api)
-                self.updates_open = True
-            elif self.section == 2 and key in (ord("c"), ord("C")):
-                self.callers = CallerEditor(self.api)
-            elif key in (ord("e"), ord("E")) and self.section in EDIT_MENUS and not self.refresh_needed:
-                self.choosing = True
-            elif key in (ord("b"), ord("B")) and self.section in (3, 4, 5):
-                try:
-                    self.catalog = [browse_catalog(self.api, self.section)]
-                    self.notice = ""
-                except (ConfigError, KeyError, TypeError) as error:
-                    self.notice = str(error) if isinstance(error, ConfigError) else "Unable to read the catalog."
-            elif key in (ord("r"), ord("R")):
-                if self.section is None:
-                    self.refresh_identity()
-                else:
-                    self.load()
-            else:
-                continue
-            self.render()
-
 
 def split_lines(value, width):
     # Wrap long board names and messages without losing a supported value.
