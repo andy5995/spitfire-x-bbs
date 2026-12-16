@@ -242,7 +242,7 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
         bool closed{},exited{};Time exit_at{},blocked=Clock::now(),next_serial_byte{};const auto cleanup_limit=Clock::now()+std::chrono::seconds(30);
         for(;;){
             if(result.end==app::DoorEnd::escaped)break;
-            if(auto end=channel.stop()){result.end=*end;break;}if(cleanup&&Clock::now()>=cleanup_limit){result.end=app::DoorEnd::launch_failed;result.diagnostic="door_cleanup_timeout";break;}
+            if(auto end=channel.stop()){result.end=*end;break;}if(cleanup&&Clock::now()>=cleanup_limit){result.end=app::DoorEnd::backpressure_timeout;result.diagnostic="door_cleanup_timeout";break;}
             bool progress{};std::array<char,4096> b{};const auto diagnostic_bytes=read(error.parent.get(),b.data(),b.size());
             if(diagnostic_bytes>0&&child_errors.size()<4096)child_errors.append(b.data(),std::min<std::size_t>(static_cast<std::size_t>(diagnostic_bytes),4096-child_errors.size()));
             if(!closed&&to_caller.size()<65536){const auto n=read(reader,b.data(),std::min(b.size(),65536-to_caller.size()));if(n>0){to_caller.append(b.data(),static_cast<std::size_t>(n));progress=true;}else if(n==0||(n<0&&errno==EIO&&(pty||serial)))closed=true;else if(n<0&&errno!=EAGAIN&&errno!=EINTR)throw std::runtime_error("door_child_read_failed");}
@@ -264,9 +264,11 @@ app::DoorProgramResult launch(const fs::path& startup,const fs::path& node,const
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         if(result.end==app::DoorEnd::caller_disconnected){input.parent.reset();duplex.parent.reset();const auto grace=Clock::now()+std::chrono::seconds(5);while(!child.exited()&&Clock::now()<grace){if(auto end=channel.stop())if(*end==app::DoorEnd::shutdown||*end==app::DoorEnd::operator_terminated)break;std::this_thread::sleep_for(std::chrono::milliseconds(5));}}
-        const bool natural_exit=child.exited();result.cleanup_complete=child.stop();if(WIFEXITED(child.status))result.exit_code=static_cast<std::uint32_t>(WEXITSTATUS(child.status));else result.exit_code=128+(WIFSIGNALED(child.status)?static_cast<std::uint32_t>(WTERMSIG(child.status)):0);if(natural_exit&&result.end==app::DoorEnd::returned&&result.exit_code)result.end=app::DoorEnd::launch_failed;
-    }catch(const std::exception& e){result.diagnostic=e.what();result.end=app::DoorEnd::launch_failed;result.cleanup_complete=child.stop();}
-    if(result.end==app::DoorEnd::launch_failed&&!child_errors.empty()){
+        const bool natural_exit=child.exited();result.cleanup_complete=child.stop();if(WIFEXITED(child.status))result.exit_code=static_cast<std::uint32_t>(WEXITSTATUS(child.status));else result.exit_code=128+(WIFSIGNALED(child.status)?static_cast<std::uint32_t>(WTERMSIG(child.status)):0);
+        if(natural_exit&&result.end==app::DoorEnd::returned&&result.exit_code)
+            result.end=WIFSIGNALED(child.status)?app::DoorEnd::signaled:app::DoorEnd::nonzero_exit;
+    }catch(const std::exception& e){result.diagnostic=e.what();result.end=started?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed;result.cleanup_complete=child.stop();}
+    if((result.end==app::DoorEnd::launch_failed||result.end==app::DoorEnd::nonzero_exit||result.end==app::DoorEnd::signaled)&&!child_errors.empty()){
         if(result.diagnostic.empty())result.diagnostic="door_child_exit_"+std::to_string(result.exit_code);
         result.diagnostic+="; ";for(const auto c:child_errors)result.diagnostic+=static_cast<unsigned char>(c)>=32&&c!=127?c:' ';
     }

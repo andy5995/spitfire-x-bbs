@@ -440,6 +440,10 @@ public:
     application::StorageResult<std::optional<application::CallerJournalPublication>> caller_publication() override;
     application::StorageStatus prepare_caller_publication(const application::CallerJournalPublication&) override;
     application::StorageStatus acknowledge_caller_publication(std::int64_t caller_number) override;
+    application::StorageStatus enqueue_alert(const application::PendingAlert& value) override;
+    application::StorageResult<std::optional<application::PendingAlert>> oldest_alert() override;
+    application::StorageStatus prepare_alert(const application::PendingAlert& value) override;
+    application::StorageStatus ack_alert(std::int64_t id) override;
     application::StorageResult<application::AccountRecord> find_account_by_name(std::string_view candidate) override;
     application::StorageResult<application::AccountRecord> find_account_by_id(application::AccountId account_id) override;
     application::StorageResult<std::string> door_user_key(application::AccountId account_id);

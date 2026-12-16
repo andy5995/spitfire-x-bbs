@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 // Adapted from SFX own Windows caller orchestration; original source preserved.
 #include "linux_caller_files.hpp"
 #include "sfx/application/qwk.hpp"
@@ -79,6 +80,11 @@ CallerFileBatchResult LinuxCallerFileTransfers::upload(const std::vector<app::Fi
             items.push_back({entry.wire,intake->record().maximum_bytes,{std::to_string(object.st_dev),std::to_string(object.st_ino)},entry.descriptor.get()});
         }
         if(items.empty())return result;
+        
+        for(const auto& part:prepared) {
+            const auto& name=result.files[part.index].name;
+            app::caller_event(app::CallerActivityKind::transfer_start,"Upload starting "+name.substr(name.find_last_of("/\\")+1));
+        }
         const auto received=transfer.run(file_transfer_detail::Direction::receive,items,protocol);result.connected=received.code!=LinuxFileTransferCode::disconnected;
         // Synchronous bridge has reaped every child before returning. Close ALL
         // parent receive capabilities before returning any lease to intake.
@@ -139,6 +145,11 @@ CallerFileBatchResult LinuxCallerFileTransfers::download(const std::vector<app::
     try{
         std::vector<LinuxFileTransferItem> items;std::vector<native::FileDescriptor> descriptors;
         for(auto& p:prepared){descriptors.push_back(p.lease.send_transfer_descriptor());items.push_back({p.wire,std::max<std::uint64_t>(1,p.reservation.payload.bytes),p.lease.native_object_identity(),descriptors.back().get()});}
+        
+        for(const auto& part:prepared) {
+            const auto& name=result.files[part.index].name;
+            app::caller_event(app::CallerActivityKind::transfer_start,"Download starting "+name.substr(name.find_last_of("/\\")+1));
+        }
         const auto sent=transfer.run(file_transfer_detail::Direction::send,items,protocol);result.connected=sent.code!=LinuxFileTransferCode::disconnected;descriptors.clear();
         for(std::size_t i=0;i<prepared.size();++i){auto& p=prepared[i];auto& out=result.files[p.index];out.detail="Download incomplete. No success counted.";
             if(sent.code!=LinuxFileTransferCode::completed||sent.files.size()!=prepared.size())continue;

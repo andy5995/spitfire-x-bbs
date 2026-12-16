@@ -10,6 +10,22 @@ std::string receipt(detail::Direction d,unsigned reason,std::size_t size){
     return std::string(send?"SFX-PACKET-SEND 1\n":"SFX-PACKET-RECEIVE 1\n")+"attempted "+(reason==3?"0":"1")+"\ncompleted "+(complete?"1":"0")+"\nbytes "+std::to_string(complete?size:0)+"\nzeof "+(complete?"1":"0")+"\nbatch 1\nfailure 0\nrefusal "+std::to_string(reason)+"\ninput 33\noutput 44\n";
 }
 int main()try{
+    using sfx::application::qwk_failure_label;
+    using sfx::application::qwk_import_failure_label;
+    using Code=sfx::application::QwkTransferCode;
+    using Refusal=sfx::application::QwkTransferRefusal;
+    for(bool upload:{true,false}){
+        check(qwk_failure_label(upload,Code::cancelled,{}).empty(),"no false cancellation failure");
+        check(qwk_failure_label(upload,Code::refused,Refusal::skipped).empty(),"no false skipped failure");
+        check(qwk_failure_label(upload,Code::disconnected,{})==(upload?"REP upload interrupted":"QWK download interrupted"),"disconnect");
+        check(qwk_failure_label(upload,Code::unavailable,{})==(upload?"REP upload unavailable":"QWK download unavailable"),"unavailable");
+        check(qwk_failure_label(upload,Code::failed,{})==(upload?"REP upload failed":"QWK download failed"),"failure");
+    }
+    for(auto refusal:{Refusal::content,Refusal::extension,Refusal::too_large})
+        check(qwk_failure_label(true,Code::refused,refusal)=="REP upload rejected","private rejection");
+    check(qwk_failure_label(true,Code::completed,{})=="REP upload failed","missing reply source");
+    check(qwk_import_failure_label(false)=="REP import unconfirmed","uncertain receipt");
+    check(qwk_import_failure_label(true)=="REP import failed","confirmed failure");
     for(const auto d:{detail::Direction::receive,detail::Direction::send})for(unsigned reason=0;reason<=4;++reason){
         if(d==detail::Direction::receive?reason==4:reason!=0&&reason!=4)continue;
         const bool present=d==detail::Direction::send||reason==0;const std::size_t size=present?512:0;

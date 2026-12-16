@@ -21,6 +21,11 @@ app::JournalLocalTime time() { return [](std::int64_t) { return std::optional<st
 struct Storage : app::ICallerJournalStorage {
     app::CallerJournalRecord caller{record()};
     std::optional<app::CallerJournalPublication> intent;
+    std::optional<app::PendingAlert> alert;
+    app::StorageStatus enqueue_alert(const app::PendingAlert& item) override {alert=item;return {};}
+    app::StorageResult<std::optional<app::PendingAlert>> oldest_alert() override {return {{},alert};}
+    app::StorageStatus prepare_alert(const app::PendingAlert& item) override {alert=item;return {};}
+    app::StorageStatus ack_alert(std::int64_t) override {alert.reset();return {};}
     bool published{}, fail_ack{};
     unsigned prepares{}, acks{};
     app::StorageResult<std::vector<app::CallerJournalRecord>> pending_caller_journals(bool unfinished, std::size_t) override {
@@ -66,6 +71,20 @@ struct Files : app::IDurableJournalFiles {
         identities[i(k)] = "1:" + std::to_string(10 + rotations); return true;
     }
 };
+void alert_recovery() {
+    Storage s; Files f; app::DurableJournalPublisher p(s,f,time());
+    app::AttentionRecord notice; notice.utc_seconds=1788990000;notice.occurrences=3;
+    check(p.queue_alert(notice),"queue sysop alert");
+    check(p.drain_alert(1788990059,false)==app::JournalPublishResult::no_record,"window not done");
+    f.fail_append=true;f.cut=7;
+    check(p.drain_alert(1788990060,false)==app::JournalPublishResult::unavailable && s.alert,"partial alert retained");
+    const auto safely_rendered=s.alert->block;
+    check(safely_rendered.find("Occurrences 3")!=std::string::npos,"repeat count visible");
+    f.fail_append=false;
+    app::DurableJournalPublisher restart(s,f,time());
+    check(restart.drain_alert(1788990061,false)==app::JournalPublishResult::published &&
+        f.content[1]=="; SFX HEYSYSOP.LOG v1\r\n"+safely_rendered && !s.alert,"alert resumed once");
+}
 void recovery() {
     const auto block = *app::render_caller_journal(record(), time());
     for (const auto cut : {std::size_t{0}, std::size_t{1}, block.size() / 2, block.size()}) {
@@ -142,6 +161,6 @@ void bounds() {
 }
 }
 int main() {
-    try { recovery(); bounds(); std::cout << "PASS durable journal: " << checks << " checks; 0 failed; 0 skipped\n"; return 0; }
+    try { alert_recovery(); recovery(); bounds(); std::cout << "PASS durable journal: " << checks << " checks; 0 failed; 0 skipped\n"; return 0; }
     catch (const std::exception& e) { std::cerr << "FAIL after " << checks << ": " << e.what() << '\n'; return 1; }
 }

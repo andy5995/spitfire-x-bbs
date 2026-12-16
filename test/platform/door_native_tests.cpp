@@ -122,7 +122,8 @@ int main(int argc,char** argv){try{
     auto prior=inst::open_object(drop_path,false,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);const auto prior_id=inst::file_id(prior.get());
     {std::ofstream released(release);released<<"controlled failure now";}
     const auto failed=failed_future.get();
-    check(failed.end==app::DoorEnd::launch_failed&&failed.exit_code==7&&failed.cleanup_complete&&failed.work_preserved&&!failed.retained_location.empty(),"failed child reaped and review disposition confirmed");
+    check(app::door_visit_result(failed)=="exit_code 7","actual child status in caller log");
+    check(failed.end==app::DoorEnd::nonzero_exit&&failed.exit_code==7&&failed.cleanup_complete&&failed.work_preserved&&!failed.retained_location.empty(),"failed child reaped and review disposition confirmed");
     check(!std::filesystem::exists(drop_path)&&!std::filesystem::exists(node/"SFXDOOR.LCK")&&!std::filesystem::exists(node/"FAILED-CLEANUP.TXT"),"failed fixed names released; cleanup command not executed");
     const auto review=node/std::filesystem::u8path(failed.retained_location.substr(failed.retained_location.find('/')+1));
     check(inst::read_file(review/"DOOR32.SYS",8192)==before&&inst::file_id(inst::open_object(review/"DOOR32.SYS",false,FILE_READ_ATTRIBUTES).get())==prior_id,"retained failed drop keeps exact bytes and native identity");prior.reset();

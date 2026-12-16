@@ -139,7 +139,7 @@ void allocate_caller_number(sqlite3* database, const application::StartSessionRe
     if (sqlite3_changes(database) != 1) throw StorageFailure(StorageErrorCode::full,
         "caller number space exhausted", SQLITE_FULL);
     std::vector<application::CallerActivity> activities{
-        {application::CallerActivityKind::successful_logon, request.started_utc_seconds, {}}};
+        {application::CallerActivityKind::successful_logon, request.started_utc_seconds, request.journal_graphics}};
     if (request.journal_new_registration) activities.insert(activities.begin(),
         {application::CallerActivityKind::registration_committed, request.journal_registration_utc, {}});
     const auto encoded = application::encode_caller_activities(activities);
@@ -1874,7 +1874,7 @@ SqliteAccountRepository::pending_caller_journals(const bool unfinished, const st
         SqliteStatement row(database,
             "SELECT j.caller_number,s.session_id,s.account_id,s.node_id,s.started_utc_seconds,s.persisted_seconds,"
             "s.last_persisted_utc_seconds,s.completed_utc_seconds,s.outcome_code,s.correlation_id,"
-            "j.display_name,j.transport,j.source_ip,j.hostname_hint,j.ansi,j.activities,j.recovered "
+            "j.display_name,j.transport,j.source_ip,j.hostname_hint,j.ansi,j.activities,j.recovered,j.activities_omitted "
             "FROM sfx_caller_journals j JOIN sfx_account_sessions s USING(session_id) "
             "WHERE j.published=0 AND (s.completed_utc_seconds IS NULL)=?1 ORDER BY j.caller_number LIMIT ?2",
             "page pending caller journals");
@@ -1891,7 +1891,8 @@ SqliteAccountRepository::pending_caller_journals(const bool unfinished, const st
             s.correlation_id = row.identifier(9); record.display_name = row.text(10);
             record.transport = row.text(11); record.source_ip = row.text(12); record.hostname_hint = row.text(13);
             record.ansi = static_cast<int>(row.int64(14)); record.recovered = row.int64(16) != 0;
-            const auto activities = application::decode_caller_activities(row.text(15));
+            record.activities_omitted = row.int64(17) != 0;
+            const auto activities = application::decode_caller_activities(row.text(15), &record.quick_logoff);
             if (!activities) throw StorageFailure(StorageErrorCode::corrupt, "decode bounded caller activities", SQLITE_CORRUPT);
             record.activities = *activities;
             result.push_back(std::move(record));
@@ -1906,7 +1907,7 @@ StorageStatus SqliteAccountRepository::append_caller_activity(const Identifier12
     if (!session.valid() || !application::valid_caller_activity(activity) ||
         (!hostname_hint.empty() && (!hostname || hostname->view() != hostname_hint)))
         return invalid("validate bounded caller activity");
-    return impl_->write("retain typed caller activity", 8192,
+    return impl_->write("retain typed caller activity", application::kCallerActivityBytes + 2048,
         [session, activity, hint = std::string(hostname_hint)](sqlite3* database) {
             SqliteStatement row(database,
                 "SELECT j.activities,s.started_utc_seconds,s.completed_utc_seconds FROM sfx_caller_journals j "
@@ -1915,16 +1916,31 @@ StorageStatus SqliteAccountRepository::append_caller_activity(const Identifier12
             row.bind(1, session);
             if (!row.row()) return SQLITE_NOTFOUND;
             if (!row.is_null(2) || activity.utc_seconds < row.int64(1)) return SQLITE_ABORT;
-            auto activities = application::decode_caller_activities(row.text(0));
+            bool quick_logoff=false;
+            auto activities = application::decode_caller_activities(row.text(0), &quick_logoff);
             if (!activities) return SQLITE_CORRUPT;
-            // Duplicate delivery of an identical typed transition is idempotent.
-            if (std::any_of(activities->begin(), activities->end(), [&](const auto& a) {
-                return a.kind == activity.kind && a.utc_seconds == activity.utc_seconds &&
-                    a.configured_label == activity.configured_label;
-            })) return SQLITE_OK;
-            if (activities->size() == application::kCallerJournalActivityLimit) return SQLITE_FULL;
-            activities->push_back(activity);
-            const auto encoded = application::encode_caller_activities(*activities);
+            for(const auto& old:*activities) {
+                if(old.sequence!=activity.sequence) continue;
+                if(old.kind==activity.kind && old.utc_seconds==activity.utc_seconds &&
+                   old.configured_label==activity.configured_label) return SQLITE_OK;
+                if(activity.sequence) return SQLITE_ABORT;
+            }
+            if (activity.kind == application::CallerActivityKind::quick_logoff) {
+                if (quick_logoff) return SQLITE_OK;
+                quick_logoff = true;
+            } else if (activities->size() == application::kCallerJournalActivityLimit) {
+                // A full journal is not a disk failure. Preserve its first entries
+                // and make the omission visible even after interrupted sessions.
+                SqliteStatement mark(database,
+                    "UPDATE sfx_caller_journals SET activities_omitted=1 WHERE session_id=?1 AND published=0",
+                    "mark omitted caller activities");
+                mark.bind(1, session);
+                mark.step();
+                return sqlite3_changes(database) == 1 ? SQLITE_OK : SQLITE_ABORT;
+            } else {
+                activities->push_back(activity);
+            }
+            const auto encoded = application::encode_caller_activities(*activities, quick_logoff);
             if (!encoded) return SQLITE_MISMATCH;
             SqliteStatement update(database,
                 "UPDATE sfx_caller_journals SET activities=?1,hostname_hint=CASE WHEN ?2='' THEN hostname_hint ELSE ?2 END "
@@ -1932,6 +1948,59 @@ StorageStatus SqliteAccountRepository::append_caller_activity(const Identifier12
             update.bind(1, *encoded); update.bind(2, hint); update.bind(3, session); update.step();
             return sqlite3_changes(database) == 1 ? SQLITE_OK : SQLITE_ABORT;
         });
+}
+
+StorageStatus SqliteAccountRepository::enqueue_alert(const application::PendingAlert& value) {
+    if(value.hits<1 || value.block.empty() || value.signature.empty() ||
+       value.block.size()>application::kAttentionJournalRecordBytes || value.signature.size()>8192)
+        return invalid("validate pending alert");
+    return impl_->write("retain sysop alert",12288,[value](sqlite3* database) {
+        // Fixed window anchored to first occurrence. A prepared block is immutable.
+        SqliteStatement merge(database,
+            "UPDATE sfx_attention_pending SET hits=hits+?1 WHERE id=(SELECT id FROM sfx_attention_pending "
+            "WHERE file_identity='' AND signature=?2 AND first_utc<=?3 AND first_utc>?3-60 ORDER BY id DESC LIMIT 1)",
+            "count identical alert");
+        merge.bind(1,value.hits); merge.bind(2,value.signature); merge.bind(3,value.first_utc); merge.step();
+        if(sqlite3_changes(database)) return SQLITE_OK;
+        SqliteStatement insert(database,
+            "INSERT INTO sfx_attention_pending(first_utc,signature,hits,block) SELECT ?1,?2,?3,?4 "
+            "WHERE (SELECT count(*) FROM sfx_attention_pending)<256","queue distinct alert");
+        insert.bind(1,value.first_utc); insert.bind(2,value.signature);
+        insert.bind(3,value.hits); insert.bind(4,value.block); insert.step();
+        return sqlite3_changes(database)==1?SQLITE_OK:SQLITE_ABORT;
+    });
+}
+
+application::StorageResult<std::optional<application::PendingAlert>> SqliteAccountRepository::oldest_alert() {
+    return impl_->readers_.read<std::optional<application::PendingAlert>>("read pending alert",
+        [](sqlite3* database)->std::optional<application::PendingAlert>{
+            SqliteStatement row(database,"SELECT id,first_utc,hits,block,file_identity,byte_offset "
+                "FROM sfx_attention_pending ORDER BY id LIMIT 1","read oldest alert");
+            if(!row.row()) return {};
+            return application::PendingAlert{row.int64(0),row.int64(1),row.int64(2),{},row.text(3),
+                row.text(4),static_cast<std::uint64_t>(row.int64(5))};
+        });
+}
+StorageStatus SqliteAccountRepository::prepare_alert(const application::PendingAlert& value) {
+    if(value.file_identity.empty() || value.offset>application::kDurableJournalMaximumFileBytes ||
+       value.block.empty() || value.block.size()>application::kAttentionJournalRecordBytes)
+        return invalid("validate alert intent");
+    return impl_->write("prepare sysop alert",4096,[value](sqlite3* database) {
+        SqliteStatement stmt(database,"UPDATE sfx_attention_pending SET file_identity=?1,byte_offset=?2,block=?3 "
+            "WHERE id=?4 AND hits=?5 AND file_identity='' AND id=(SELECT min(id) FROM sfx_attention_pending)",
+            "freeze alert intent");
+        stmt.bind(1,value.file_identity); stmt.bind(2,static_cast<std::int64_t>(value.offset));
+        stmt.bind(3,value.block); stmt.bind(4,value.id); stmt.bind(5,value.hits); stmt.step();
+        return sqlite3_changes(database)==1?SQLITE_OK:SQLITE_ABORT;
+    });
+}
+StorageStatus SqliteAccountRepository::ack_alert(std::int64_t id) {
+    return impl_->write("retire sysop alert",256,[id](sqlite3* database) {
+        SqliteStatement stmt(database,"DELETE FROM sfx_attention_pending WHERE id=?1 AND file_identity<>''",
+            "retire exact published alert");
+        stmt.bind(1,id); stmt.step();
+        return sqlite3_changes(database)==1?SQLITE_OK:SQLITE_ABORT;
+    });
 }
 
 StorageStatus SqliteAccountRepository::mark_caller_recovered(const Identifier128 session) {

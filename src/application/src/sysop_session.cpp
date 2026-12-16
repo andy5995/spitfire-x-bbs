@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/sysop_session.hpp"
 #include <algorithm>
 #include <charconv>
@@ -262,7 +263,7 @@ bool SysopCallerSession::file_list(FileManagementQuery query,bool search){
             if(!text(names)||!text(single?"Delete the file and its listing.":"Delete the files and their listings.")||
                 !text("File history is kept.")||!confirm(summary))continue;
             if(!text("Deleting. [Q] Cancel remaining files."))return false;
-            std::size_t deleted{},attempted{};for(const auto& f:selected){if(!p_.authorized())break;FileManagementTask task;task.operation={};task.operation.operation=p_.identifier();task.operation.file=f.second.file.id;task.operation.expected_revision=f.second.file.revision;task.operation.action=FileOperationAction::purge;const auto result=job(task,false);++attempted;if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed)++deleted;else{if(!text(f.second.file.name+": "+result.detail))return false;if(pending_file_||result.cancellation_requested)break;}}
+            std::size_t deleted{},attempted{};for(const auto& f:selected){if(!p_.authorized())break;FileManagementTask task;task.operation={};task.operation.operation=p_.identifier();task.operation.file=f.second.file.id;task.operation.expected_revision=f.second.file.revision;task.operation.action=FileOperationAction::purge;const auto result=job(task,false);++attempted;if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed){++deleted;caller_event(CallerActivityKind::file_admin,"Deleted file and listing "+f.second.file.name);}else{if(!text(f.second.file.name+": "+result.detail))return false;if(pending_file_||result.cancellation_requested)break;}}
             if(!ack("Deleted: "+std::to_string(deleted)+". Not confirmed: "+std::to_string(attempted-deleted)+". Not attempted: "+std::to_string(selected.size()-attempted)+"."))return false;
             selected.clear();continue;
         }
@@ -273,7 +274,11 @@ bool SysopCallerSession::file_list(FileManagementQuery query,bool search){
         FileManagementTask task;task.operation.operation=p_.identifier();task.operation.file=f.file.id;task.operation.expected_revision=f.file.revision;
         if(*k=='R'){const auto name=line("New filename: ",128,f.file.name);if(!name)return false;if(name->empty()||*name==f.file.name)continue;const auto config=p_.file_configuration();if(!config)continue;const auto area=std::find_if(config->areas.begin(),config->areas.end(),[&](const auto& a){return a.area.id==f.file.area;});if(area==config->areas.end())continue;task.operation.action=FileOperationAction::rename;task.operation.destination=f.file.area;task.operation.expected_destination_revision=area->area.revision;task.operation.filename=*name;}
         else{const auto config=p_.file_configuration();if(!config)continue;const auto target=choose_area(*config);if(!target)continue;const auto area=std::find_if(config->areas.begin(),config->areas.end(),[&](const auto& a){return a.area.id==*target;});if(area==config->areas.end())continue;task.operation.action=FileOperationAction::move;task.operation.destination=*target;task.operation.expected_destination_revision=area->area.revision;task.operation.filename=f.file.name;}
-        const auto result=job(task);if(!ack(result.detail.empty()?"Operation unavailable; refresh before retrying.":result.detail))return false;selected.erase(f.file.id.value);
+        const auto result=job(task);
+        if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed)
+            caller_event(CallerActivityKind::file_admin,*k=='R'?"Renamed "+f.file.name+" to "+task.operation.filename:"Moved "+f.file.name);
+        if(!ack(result.detail.empty()?"Operation unavailable; refresh before retrying.":result.detail))return false;
+        selected.erase(f.file.id.value);
     }
 }
 bool SysopCallerSession::file_view(const ManagedFile& file){

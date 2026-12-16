@@ -1,3 +1,5 @@
+#include <chrono>
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/file_session.hpp"
 #include "sfx/application/qwk.hpp"
 #include <algorithm>
@@ -89,7 +91,9 @@ std::optional<bool> FileCallerSession::change_area(){
     const auto current=area(selected->id);if(!current||current->revision!=selected->revision){if(!say("File Area changed; choose again."))return {};return false;}
     const auto actor=p_.actor();if(!actor)return {};auto desired=state_;desired.current_area=selected->id;
     const auto saved=p_.storage.save_file_caller_state(*actor,desired);if(!saved||!saved.value){if(!say("File Area not changed. Please try again."))return {};return false;}
-    current_=selected->id;state_=*saved.value;const auto list=yes("files.area.list","List files in this File Area? [Y/n] ",true);if(!list)return {};
+    current_=selected->id;state_=*saved.value;
+    caller_event(CallerActivityKind::file_area,selected->name);
+    const auto list=yes("files.area.list","List files in this File Area? [Y/n] ",true);if(!list)return {};
     if(*list){FileQuery q;q.area=current_;if(!browse(q))return {};}return true;
 }
 bool FileCallerSession::tag(FileId id,std::int64_t revision){
@@ -101,6 +105,7 @@ bool FileCallerSession::tag(FileId id,std::int64_t revision){
     return say(downloads_.add(id)?"File added to download queue.":"Already queued, or the download queue is full.");
 }
 bool FileCallerSession::information(FileId id){
+    bool seen=false;
     std::string feedback;
     for(;;){
         if(!refresh())return false;
@@ -114,13 +119,15 @@ bool FileCallerSession::information(FileId id){
         if(!present_file_information(p_.list.terminal,{file.name,g->name+" / "+std::to_string(a->number)+" "+a->name,
             added,file.public_uploader,file.descriptions.long_text.empty()?file.descriptions.short_text:file.descriptions.long_text,
             file.bytes,file.downloads,file_area_downloadable(*g,*a,p_.authority()),editable,feedback},dimensions))return false;
+        if(!seen){caller_event(CallerActivityKind::file_view,"Details "+file.name);seen=true;}
         auto allowed=std::vector<char>{'T','R','V','Q'};if(editable)allowed.push_back('E');const auto choice=key("files.info.choice"," ",allowed,'Q');if(!choice)return false;
         if(*choice=='Q')return true;
         if(*choice=='T'){if(!tag(id,file.revision))return false;
             feedback=std::find(downloads_.items().begin(),downloads_.items().end(),id)!=downloads_.items().end()
                 ?"File is in the download queue.":"File was not queued. It may have changed or become unavailable.";
         }
-        else if(*choice=='R'||*choice=='V'){if(!p_.view){if(!say("File viewer unavailable."))return false;}else if(!p_.view(id,*choice=='V'))return false;}
+        else if(*choice=='R'||*choice=='V'){if(!p_.view){if(!say("File viewer unavailable."))return false;}else if(!p_.view(id,*choice=='V'))return false;
+            else caller_event(CallerActivityKind::file_view,(*choice=='V'?"ZIP request ":"Read request ")+file.name);}
         else if(*choice=='E'){
             const auto edited=descriptions(file.descriptions,false,nullptr);if(!edited)continue;
             const auto current_actor=p_.actor();if(!current_actor)return false;const auto saved=p_.storage.edit_own_file_description(*current_actor,p_.operation(),id,file.revision,*edited);
@@ -128,8 +135,9 @@ bool FileCallerSession::information(FileId id){
         }
     }
 }
-bool FileCallerSession::browse(FileQuery query,std::vector<FileAreaId> scan_areas){
+bool FileCallerSession::browse(FileQuery query,std::vector<FileAreaId> scan_areas,bool at_login){
     std::vector<FileQueryCursor> history;FileQueryCursor cursor;std::size_t selected{};std::string feedback;std::optional<FileId> return_selection;
+    bool listed=false;
     // A fixed publication fence plus keyset pages bounds a live-growing library.
     for(;;){
         if(!refresh())return false;
@@ -138,6 +146,12 @@ bool FileCallerSession::browse(FileQuery query,std::vector<FileAreaId> scan_area
         const bool lightbar=p_.list.lightbars&&state_.lightbar&&(!p_.list.lightbars_enabled||p_.list.lightbars_enabled());
         const auto limit=lightbar&&dimensions.ansi&&dimensions.columns>=80&&dimensions.rows>=24?std::clamp(dimensions.rows,24U,50U)-5:20U;
         const auto result=p_.storage.file_page(*actor,query,cursor,limit);if(!result||!result.value)return say("Files unavailable or selection changed. Please try again.");
+        if(!listed) {
+            const auto* selected_area=area(current_);
+            if(query.new_only) caller_event(CallerActivityKind::file_scan,at_login?"Logon":"Manual");
+            else caller_event(CallerActivityKind::file_list,selected_area && query.area==current_?selected_area->name:"Multiple areas");
+            listed=true;
+        }
         const auto page=*result.value;query.publication_fence=page.publication_fence;
         if(return_selection){
             const auto at=std::find_if(page.entries.begin(),page.entries.end(),[&](const auto& file){return file.id==*return_selection;});
@@ -263,7 +277,7 @@ bool FileCallerSession::new_scan(bool login){
         if(!present_file_login_scan_question(p_.list.terminal,dimensions.ansi))return false;
         const auto scan=yes("files.login.scan"," ",true);if(!scan)return false;if(!*scan)return true;
     }
-    return browse(query,std::move(areas));
+    return browse(query,std::move(areas),login);
 }
 bool FileCallerSession::login_scan(){return new_scan(true);}
 bool FileCallerSession::settings(){
@@ -485,7 +499,7 @@ std::optional<FileSessionEffect> FileCallerSession::transfer(bool upload,bool pr
         };
         if(!blank_line()||!options(choices)||!blank_line())return {};
         const auto choice=key("files.protocol","Transfer protocol (Enter cancels): ",keys,'Q');if(!choice)return {};
-        if(*choice=='Q')return FileSessionEffect{"Transfer cancelled."};
+        if(*choice=='Q'){caller_event(CallerActivityKind::transfer,upload?"Upload cancelled":"Download cancelled");return FileSessionEffect{"Transfer cancelled."};}
         selected=*choice=='X'?Protocol::xmodem:*choice=='Y'?Protocol::ymodem:*choice=='G'?Protocol::ymodem_g:Protocol::zmodem;
     }
     if(!enabled(selected))return FileSessionEffect{"Your saved transfer protocol is unavailable. Change it under Your Info / File Transfer."};
@@ -494,7 +508,7 @@ std::optional<FileSessionEffect> FileCallerSession::transfer(bool upload,bool pr
         if(upload){
             if(!say("XMODEM sends one file. Enter its queued filename before starting."))return {};
             const auto name=text("files.xmodem.filename","XMODEM upload filename (Enter cancels): ",128);if(!name)return {};
-            if(name->empty())return FileSessionEffect{"Transfer cancelled."};
+            if(name->empty()){caller_event(CallerActivityKind::transfer,upload?"Upload cancelled":"Download cancelled");return FileSessionEffect{"Transfer cancelled."};}
             const auto found=std::find_if(incoming.begin(),incoming.end(),[&](const auto& item){return file_case_key(item.name)==file_case_key(*name);});
             if(found==incoming.end())return FileSessionEffect{"Filename is not in this upload queue. Nothing transferred."};
             const auto item=*found;incoming={item};
@@ -503,9 +517,40 @@ std::optional<FileSessionEffect> FileCallerSession::transfer(bool upload,bool pr
     }
     const auto logoff=yes("files.transfer.logoff","Log off after transfer? [Y/n] ",true);if(!logoff)return {};
     if(!say(upload?"Begin upload in your terminal.":"Begin download in your terminal."))return {};
+    const std::string method=(upload?"Upload ":"Download ")+std::string(
+        selected==Protocol::xmodem?"XMODEM":selected==Protocol::ymodem?"YMODEM":
+        selected==Protocol::ymodem_g?"YMODEM-G":"ZMODEM");
+    const auto started=std::chrono::steady_clock::now();
+    caller_event(CallerActivityKind::batch_begin,method+" started, "+std::to_string(upload?incoming.size():outgoing.size())+" file(s)");
     CallerFileBatchResult result;
     if(upload){if(!p_.upload)return FileSessionEffect{"Upload service unavailable."};result=p_.upload(incoming,private_submission,selected);}
     else {if(!p_.download)return FileSessionEffect{"Download service unavailable."};result=p_.download(outgoing,selected);}
+    // Both native relays report elapsed time at batch granularity.
+    const auto duration=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-started).count();
+    const auto expected=upload?incoming.size():outgoing.size();
+    const auto protocol_name=method.substr(method.find(' ')+1);
+    for(const auto& entry:result.files) {
+        const auto leaf=entry.name.substr(entry.name.find_last_of("/\\")+1);
+        const bool accepted=entry.completed && !entry.held && !entry.deleted && !entry.skipped &&
+            entry.scan.detections.empty() && (!upload || entry.scan.verdict==FileScanVerdict::clean ||
+            entry.scan.verdict==FileScanVerdict::not_scanned);
+        if (accepted) {
+            // Preserve a long leaf separately rather than losing its extension.
+            auto label=protocol_name+"|"+std::to_string(entry.bytes)+"|"+(expected>1?"B":"")+std::to_string(duration)+"|";
+            if(label.size()+leaf.size()>128)
+                caller_event(CallerActivityKind::transfer_name,leaf);
+            else label+=leaf;
+            caller_event(upload?CallerActivityKind::upload_done:CallerActivityKind::download_done,label);
+        } else {
+            const char* outcome=!entry.scan.detections.empty()?"rejected (malware)":entry.held?"held":
+                entry.deleted?"rejected":entry.skipped?"skipped":
+                entry.detail.find("cancel")!=std::string::npos?"cancelled":"failed";
+            caller_event(CallerActivityKind::transfer,method+" "+outcome+", "+std::to_string(entry.bytes)+" listed bytes, "+leaf);
+        }
+    }
+    const bool finished=result.connected && !result.files.empty() && result.files.size()==expected;
+    caller_event(finished?CallerActivityKind::batch_end:CallerActivityKind::transfer,method+(!result.connected?
+        " disconnected":result.files.empty()?" failed or cancelled":finished?" ended":" incomplete")+" after "+std::to_string(duration)+"s");
     if(!result.connected)return {};
     const bool accepted_upload=upload&&!result.files.empty()&&result.files.size()==incoming.size()&&
         std::all_of(result.files.begin(),result.files.end(),[](const auto& f){return f.completed&&!f.held&&!f.deleted&&!f.skipped&&(f.scan.verdict==FileScanVerdict::clean||f.scan.verdict==FileScanVerdict::not_scanned);});

@@ -80,7 +80,7 @@ private:
     std::optional<bool> change_area();
     std::optional<FileId> choose_exact(std::string_view prompt,bool downloadable);
     bool information(FileId);
-    bool browse(FileQuery,std::vector<FileAreaId> completed_scan_areas={});
+    bool browse(FileQuery,std::vector<FileAreaId> completed_scan_areas={},bool login_scan=false);
     bool search(FileSearchKind);
     bool new_scan(bool login);
     bool settings();

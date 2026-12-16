@@ -68,9 +68,9 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                         const auto node=state->snapshot();context.duration_seconds=node.connected_seconds;owner.add_log(OperationalKind::stage_changed,std::move(context),outcome);
                     };
                     record("entered",OperationalOutcome::normal);
-                    (void)owner.storage.append_caller_activity(ready->durable_session_id,{CallerActivityKind::door_entered,owner.clock.unix_seconds(),launch.door.name},state->snapshot().hostname);
+                    DoorVisit visit(launch.door.name);
                     bool telnet_owned=false;
-                    if(!ssh){telnet_owned=static_cast<AlphaTelnetStream&>(*transport).begin_gateway();if(!telnet_owned){record("transport_failed",OperationalOutcome::terminal_failure);last_menu_outcome=InteractiveStreamOutcome::disconnected;shutdown(socket.get(),SD_BOTH);return {};}}
+                    if(!ssh){telnet_owned=static_cast<AlphaTelnetStream&>(*transport).begin_gateway();if(!telnet_owned){visit.finish("transport_failed");record("transport_failed",OperationalOutcome::terminal_failure);last_menu_outcome=InteractiveStreamOutcome::disconnected;shutdown(socket.get(),SD_BOTH);return {};}}
                     struct TransportRestore {Connection& caller;bool telnet;bool restored{true};~TransportRestore(){if(telnet&&!static_cast<AlphaTelnetStream&>(*caller.transport).end_gateway()){caller.last_menu_outcome=InteractiveStreamOutcome::disconnected;shutdown(caller.socket.get(),SD_BOTH);}}} transport_restore{*this,telnet_owned};
                     auto prefix=terminal.take_binary_input_prefix();bool termination_recorded{};std::uint64_t next_authority{};
                     RloginBridgePorts gateway;
@@ -117,7 +117,7 @@ DoorSessionPorts doors{owner.storage,ports,message_actor,{}};
                         result.end==RloginEnd::gateway_escape||result.end==RloginEnd::operator_terminated?OperationalOutcome::cancelled:
                         result.end==RloginEnd::shutdown?OperationalOutcome::shutdown:result.end==RloginEnd::inactivity||result.end==RloginEnd::calling_time?OperationalOutcome::timed_out:OperationalOutcome::disconnected;
                     record(rlogin_result_code(result.end),outcome);
-                    (void)owner.storage.append_caller_activity(ready->durable_session_id,{CallerActivityKind::door_returned,owner.clock.unix_seconds(),launch.door.name},state->snapshot().hostname);
+                    visit.finish(rlogin_result_code(result.end));
                     return door_end(result.end);
                 };
                 doors.event_outcome=[&](DoorId id,DoorAutomaticEvent event,DoorEnd end){

@@ -41,7 +41,7 @@
                 struct Restore{AlphaTelnetStream* stream;std::shared_ptr<app::CallerAssignment> state;std::uint64_t sequence;
                     ~Restore(){if(stream&&!stream->end_gateway())state->cleanup_health->failed=true;state->end_door(sequence);}}restore{telnet,assignment,sequence};
                 const auto record=[&](std::string code,app::DoorEnd end){record_door(launch.door.id,launch.door.name,std::string(telgate?"door_telgate_":"door_")+code,end);};
-                record("entered",app::DoorEnd::returned);durable->activity(ready.durable_session_id,{app::CallerActivityKind::door_entered,clock.unix_seconds(),launch.door.name},{});
+                record("entered",app::DoorEnd::returned);DoorVisit visit(launch.door.name);
                 app::RloginBridgePorts gateway;
                 gateway.now=[&]{return clock.monotonic_millis();};gateway.keyboard=[&]{caller.keyboard();};
                 gateway.caller_read=[&](auto maximum){return ssh?static_cast<AlphaSshStream&>(stream).read_ready(maximum):telnet->read_ready(maximum);};
@@ -70,6 +70,6 @@
                 credential.clear();pepper.clear();
                 if(assignment->door_termination_requested(sequence))result.end=app::RloginEnd::operator_terminated;
                 const auto end=app::door_end(result.end);record(app::rlogin_result_code(result.end),end);
-                durable->activity(ready.durable_session_id,{app::CallerActivityKind::door_returned,clock.unix_seconds(),launch.door.name},{});
+                visit.finish(app::rlogin_result_code(result.end));
                 return end;
             }

@@ -5,6 +5,10 @@
 
 namespace sfx::application {
 struct MessageCanvas;
+inline std::string public_message_reference(const std::string& group,const std::string& echo,
+    std::uint16_t conference,std::int64_t number) {
+    return group+" / "+echo+" ("+std::to_string(conference)+") #"+std::to_string(number);
+}
 struct MessageQueryCursor {
     bool history{};
     std::int64_t group_order{-1}, group_id{}, echo_order{-1}, echo_id{}, area_number{}, message_id{}, arrival{};

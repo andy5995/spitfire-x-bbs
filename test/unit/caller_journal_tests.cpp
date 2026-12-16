@@ -45,14 +45,84 @@ app::CallerJournalRecord caller() {
 }
 void formatting() {
     auto record = caller();
+    for(const std::string mode:{"ASCII","ANSI","APC","BIG","IGS"}) {
+        auto r=record;
+        r.activities.insert(r.activities.begin(),{app::CallerActivityKind::successful_logon,108,mode});
+        r.activities.push_back({app::CallerActivityKind::graphics_change,108,"ANSI to BIG",2});
+        const auto text=app::render_caller_journal(r,time_format);
+        check(text && text->find("Graphics selected: "+mode+".")!=std::string::npos &&
+            text->find("Graphics changed: ANSI to BIG at ")!=std::string::npos,"explicit mode and change");
+    }
+    {
+        auto r=record;
+        r.activities.insert(r.activities.begin(),{app::CallerActivityKind::quick_logon,108,{},1});
+        r.activities.insert(r.activities.begin(),{app::CallerActivityKind::successful_logon,108,"ANSI"});
+        r.quick_logoff=true;
+        const auto text=app::render_caller_journal(r,time_format);
+        check(text && text->find("Successful logon at 09-09-26 13:18:41.\r\nQuick Logon selected.\r\nMAIN MENU")!=std::string::npos,
+              "explicit Quick Logon only, before main");
+        check(text && text->find("Xbit Ops used Quick Logoff at ")!=std::string::npos &&
+            text->find("logged off normally")==std::string::npos,"quick exit replaces normal in footer");
+        r.session.outcome=app::SessionOutcomeCode::disconnected;
+        const auto lost=app::render_caller_journal(r,time_format);
+        check(lost && lost->find("disconnected (network connection ended)")!=std::string::npos &&
+            lost->find("used Quick Logoff")==std::string::npos,"failure overrides requested quick exit");
+        bool quick=true;
+        const auto legacy=app::decode_caller_activities("0|108|ANSI\n",&quick);
+        check(legacy && !quick && legacy->size()==1,"existing session stays normal");
+    }
+    {
+        using K=app::CallerActivityKind;
+        auto r=record;
+        r.activities={{K::file_list,108,"Sysop",1},{K::file_list,108,"Sysop",2},
+            {K::file_scan,108,"Manual",3},{K::file_list,108,"Sysop",4},
+            {K::file_scan,108,"Logon",5},{K::newsletter,108,"Logon",6},
+            {K::newsletter,108,"Main Menu",7},{K::bulletin,108,"#1",8},{K::bulletin,108,"#1",9},
+            {K::message_marked,108,"Local / Test (1) #2",10},{K::message_restored,108,"Local / Test (1) #2",11},
+            {K::message_deleted,108,"Local / Test (1) #2",12},{K::inbox_removed,108,"",13}};
+        const auto encoded=app::encode_caller_activities(r.activities);
+        const auto original=encoded?app::decode_caller_activities(*encoded):std::nullopt;
+        check(original && original->size()==13,"retained listing detail");
+        auto log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("Sysop (2 times) at ")!=std::string::npos && log.find("Sysop at ")!=std::string::npos,"separated visits");
+        for(const auto* token:{"NEW FILE SCAN: Logon","NEW FILE SCAN: Manual","NEWSLETTER viewed: Logon","NEWSLETTER viewed: Main Menu",
+            "MESSAGE marked deleted: Local / Test (1) #2","MESSAGE restored: Local / Test (1) #2",
+            "MESSAGE deleted: Local / Test (1) #2","Private message removed from inbox at "})
+            check(log.find(token)!=std::string::npos,"action label");
+        check(log.find("BULLETIN viewed: #1")!=log.rfind("BULLETIN viewed: #1"),"deliberate repeat");
+        check(!app::valid_caller_activity({K::inbox_removed,108,"secret"}),"no private deletion label");
+        r.activities={{K::batch_begin,108,"Download ZMODEM started, 2 file(s)",1},
+            {K::transfer_start,108,"Download starting one.zip",2},{K::transfer_start,108,"Download starting two.zip",3},
+            {K::download_done,108,"ZMODEM|1418353|B3|one.zip",4},{K::download_done,108,"ZMODEM|23|B3|two.zip",5},
+            {K::batch_end,108,"Download ZMODEM ended after 3s",6}};
+        log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("DOWNLOAD: one.zip (ZMODEM, 1,418,353 bytes, batch 3s)")!=std::string::npos &&
+              log.find("DOWNLOAD: two.zip (ZMODEM, 23 bytes, batch 3s)")!=std::string::npos &&
+              log.find("TRANSFER:")==std::string::npos,"batch per file");
+        r.activities[4]={K::transfer,108,"Download ZMODEM skipped, 23 listed bytes, two.zip",5};
+        log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("skipped")!=std::string::npos && log.find("DOWNLOAD: one.zip")!=std::string::npos,"mixed batch");
+        r.activities.pop_back();
+        log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("Download starting one.zip")!=std::string::npos,"preserve interrupted starts");
+        const std::string leaf(128,'x');
+        r.activities={{K::batch_begin,108,"Upload ZMODEM started, 1 file(s)",1},{K::transfer_name,108,leaf,2},
+            {K::upload_done,108,"ZMODEM|28040|0|",3},{K::batch_end,108,"Upload ZMODEM ended after 0s",4}};
+        log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("UPLOAD: "+leaf+" (ZMODEM, 28,040 bytes, <1s)")!=std::string::npos &&
+              log.find("TRANSFER:")==std::string::npos && log.find("SESSION ")==std::string::npos,"long upload, subsecond");
+        r.activities={{K::transfer,108,"legacy",1},{K::transfer,108,"Upload cancelled",2}};
+        log=app::render_caller_journal(r,time_format).value_or("");
+        check(log.find("TRANSFER: legacy")!=std::string::npos && log.find("Upload cancelled")!=std::string::npos,"legacy transfers");
+    }
     const auto rendered = app::render_caller_journal(record, time_format);
     check(rendered && *rendered ==
         "CONNECT SSH/origmar.home/192.168.1.12\r\nCALLER #7652\r\n"
         "Xbit Ops called at 13:18:33 on 09-09-26 using Node 1 via SSH.\r\n"
-        "Hostname is an untrusted display hint.\r\nANSI Color Graphics Selected.\r\n"
+        "ANSI Color Graphics Selected.\r\n"
         "MAIN MENU entered at 09-09-26 13:18:41.\r\n"
         "Xbit Ops logged off normally at 13:43:56 on 09-09-26.\r\nDuration: 00:25:23\r\n"
-        "SESSION 01000000000000000000000000000000\r\n\r\n---\r\n", "exact owner-direction caller block");
+        "\r\n---\r\n", "exact owner-direction caller block");
     for (const auto outcome : {app::SessionOutcomeCode::normal, app::SessionOutcomeCode::disconnected,
             app::SessionOutcomeCode::timed_out, app::SessionOutcomeCode::shutdown, app::SessionOutcomeCode::runtime_error}) {
         record.session.outcome = outcome;
@@ -75,7 +145,24 @@ void formatting() {
 void activities() {
     auto value = caller().activities;
     check(app::decode_caller_activities(*app::encode_caller_activities(value))->size() == 1, "typed activity codec roundtrip");
-    value.resize(32, value.front());
+    for (const unsigned count : {32U, 33U, 100U, 500U, 1024U}) {
+        auto record = caller();
+        record.activities.clear();
+        for (unsigned i = 0; i < count; ++i)
+            record.activities.push_back({app::CallerActivityKind::door_entered, 108 + i, std::string(128, '|')});
+        const auto wire = app::encode_caller_activities(record.activities);
+        check(wire && app::decode_caller_activities(*wire)->size() == count, "extended activity roundtrip");
+        const auto log = app::render_caller_journal(record, time_format);
+        check(log && log->find("omitted") == std::string::npos &&
+            log->find("Duration: 00:25:23") != std::string::npos, "full caller block and duration");
+        if (count == app::kCallerJournalActivityLimit) {
+            record.activities_omitted = true;
+            const auto marked = app::render_caller_journal(record, time_format);
+            check(marked && marked->find("Activity limit reached (1,024). Additional activity was not recorded.") != std::string::npos,
+                "explicit truncation only on overflow");
+        }
+    }
+    value.resize(app::kCallerJournalActivityLimit, value.front());
     check(app::encode_caller_activities(value).has_value(), "maximum activity count");
     value.push_back(value.front()); check(!app::encode_caller_activities(value), "bounded activity list");
     for (const auto* invalid : {"0|100|bad\n", "90|100|\n", "2|0100|\n", "2|100|", "2|100|\x1b\n"})

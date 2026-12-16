@@ -77,7 +77,7 @@ struct HostStatus {
     }
 };
 app::DoorProgramResult run_dos_command(const Path& root,const std::wstring& owner,const app::DoorDefinition& door,const LocalDoorCaller& caller,const Path& startup,const Path& node,const Path& drop,const app::DoorDriverSettings& settings,const app::DoorChannel& channel,const std::string& command_line,const std::string& drop_path,std::vector<std::uint8_t> prefix,bool discard_lf,bool cleanup,bool* program_started=nullptr){
-    app::DoorProgramResult result;Child child;DropFiles private_files;DWORD host_launch_error{};
+    app::DoorProgramResult result;Child child;DropFiles private_files;DWORD host_launch_error{};HostStatus state;
     try{
         const auto receipt=inst::read_receipt(root,owner);require(receipt.committed&&receipt.program_count==inst::current_program_count,"door_dos_host_not_installed");
         require(receipt.door_component.registered,"door_dos_runtime_unavailable_on_this_platform");
@@ -105,11 +105,11 @@ app::DoorProgramResult run_dos_command(const Path& root,const std::wstring& owne
         DosHostDevices devices;
         start(child,executable,startup,environment(node),devices.input.get(),devices.output.get(),devices.error.get(),{input.child.get(),output.child.get(),error.child.get(),request.child.get(),control.child.get(),status.child.get(),parent.get(),devices.input.get(),devices.output.get(),devices.error.get()},{},&host_launch_error);
         input.child.reset();output.child.reset();error.child.reset();request.child.reset();control.child.reset();status.child.reset();parent.reset();private_write(request,*encoded,channel);request.close();
-        HostStatus state;std::string to_game,to_caller;DoorKeys keys{discard_lf};keys.append(prefix,to_game);const auto began=GetTickCount64();std::uint64_t blocked_input{},blocked_output{},drain{};result.end=app::DoorEnd::returned;
+        std::string to_game,to_caller;DoorKeys keys{discard_lf};keys.append(prefix,to_game);const auto began=GetTickCount64();std::uint64_t blocked_input{},blocked_output{},drain{};result.end=app::DoorEnd::returned;
         for(;;){
             const auto now=GetTickCount64();state.poll(status);(void)error.read();keys.expire(to_game);
             if(state.started&&program_started)*program_started=true;
-            if(!state.error.empty()){result.end=app::DoorEnd::launch_failed;result.diagnostic=state.error;break;}
+            if(!state.error.empty()){result.end=state.started?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed;result.diagnostic=state.error;break;}
             if(const auto stop=channel.stop()){result.end=*stop;break;}if(keys.escaped){result.end=app::DoorEnd::escaped;break;}
             if(cleanup&&now-began>=30000){result.end=app::DoorEnd::backpressure_timeout;break;}
             if(!state.started&&now-began>=12000){result.end=app::DoorEnd::handshake_failed;result.diagnostic="door_dos_host_startup_timeout";break;}
@@ -121,14 +121,14 @@ app::DoorProgramResult run_dos_command(const Path& root,const std::wstring& owne
             if(to_caller.empty()){const auto read=output.read();if(read.outcome==Outcome::completed&&!cleanup)to_caller.assign(read.bytes.begin(),read.bytes.end());}
             if(!to_caller.empty()){const auto sent=channel.write(to_caller);require(app::valid_interactive_stream_write_result(to_caller.size(),sent),"door_caller_write");if(sent.outcome==Outcome::completed){to_caller.erase(0,sent.bytes_written);blocked_output=0;}else if(sent.outcome==Outcome::timed_out){if(!blocked_output)blocked_output=now;}else{result.end=app::DoorEnd::caller_disconnected;break;}}
             if((input.pending&&now-input.pending_since>=5000&&!input.ready())||(blocked_input&&now-blocked_input>=5000)||(blocked_output&&now-blocked_output>=5000)){result.end=app::DoorEnd::backpressure_timeout;break;}
-            if(exited&&to_caller.empty()&&(output.closed||now>=drain)){if(!state.finished){DWORD code{};require(GetExitCodeProcess(child.process.get(),&code),"door_dos_host_exit_unavailable");throw std::runtime_error("door_dos_host_exit_"+std::to_string(code)+"_without_status");}require(state.pending.empty(),"door_dos_host_status_incomplete");result.exit_code=state.exit_code;if(state.exit_code){result.end=app::DoorEnd::launch_failed;result.diagnostic="door_dos_game_exit_"+std::to_string(state.exit_code);}break;}
+            if(exited&&to_caller.empty()&&(output.closed||now>=drain)){if(!state.finished){DWORD code{};require(GetExitCodeProcess(child.process.get(),&code),"door_dos_host_exit_unavailable");throw std::runtime_error("door_dos_host_exit_"+std::to_string(code)+"_without_status");}require(state.pending.empty(),"door_dos_host_status_incomplete");result.exit_code=state.exit_code;if(state.exit_code){result.end=app::DoorEnd::nonzero_exit;result.diagnostic="door_dos_game_exit_"+std::to_string(state.exit_code);}break;}
             Sleep(2);
         }
         if(WaitForSingleObject(child.process.get(),0)==WAIT_TIMEOUT){const auto frame=dos_protocol::encode_frame({dos_protocol::Message::stop,result.end==app::DoorEnd::caller_disconnected?1u:result.end==app::DoorEnd::shutdown?3u:2u,{}});if(frame){const auto sent=control.write({reinterpret_cast<const char*>(frame->data()),frame->size()});(void)sent;}
             if(result.end==app::DoorEnd::caller_disconnected){input.close();const auto until=GetTickCount64()+5300;while(WaitForSingleObject(child.process.get(),10)==WAIT_TIMEOUT&&GetTickCount64()<until){(void)output.read();(void)error.read();state.poll(status);if(const auto stop=channel.stop())if(*stop==app::DoorEnd::shutdown||*stop==app::DoorEnd::operator_terminated)break;}}
         }
         result.cleanup_complete=child.stop();if(result.diagnostic.empty())result.diagnostic=app::door_result_code(result.end);
-    }catch(const std::exception& error){result.end=channel.stop().value_or(app::DoorEnd::launch_failed);result.diagnostic=host_launch_error?"door_dos_create_host_win32_"+std::to_string(host_launch_error):error.what();result.cleanup_complete=child.stop();}
+    }catch(const std::exception& error){result.end=channel.stop().value_or(state.started?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed);result.diagnostic=host_launch_error?"door_dos_create_host_win32_"+std::to_string(host_launch_error):error.what();result.cleanup_complete=child.stop();}
     try{if(disposable_door_result(result)){if(!private_files.finish()){result.cleanup_complete=false;result.work_preserved=true;}}else if(private_files.has_owned()){result.work_preserved=true;result.retained_location="Node private folder/"+private_files.directory.filename().u8string();}}catch(...){result.cleanup_complete=false;result.work_preserved=true;}return result;
 }
 app::DoorProgramResult run_dos_sequence(const Path& root,const std::wstring& owner,const app::DoorDefinition& door,const LocalDoorCaller& caller,const Path& startup,const Path& node,const Path& drop,DropFiles& files,const app::DoorDriverSettings& settings,const app::DoorChannel& channel,std::vector<std::uint8_t> prefix,bool discard_lf){

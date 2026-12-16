@@ -379,7 +379,7 @@ bool valid_operational_entry(const AlphaOperationalLogEntry& e) noexcept {
             c.account_id < 0 || c.committed_account_id < 0 || c.verified_account_id < 0 ||
             c.stage > CallerStage::cleanup || !c.columns || c.columns > 4096 || !c.rows || c.rows > 4096 ||
             !printable(c.caller, 30) || !printable(c.attempted_name, 30) ||
-            !printable(c.resource_name, event.kind==OperationalKind::file_maintenance_problem&&(c.diagnostic_code=="clamav_detection_deleted"||c.diagnostic_code=="clamav_detection_retained")?600:128) ||
+            !printable(c.resource_name, event.kind==OperationalKind::file_maintenance_problem&&(c.diagnostic_code=="clamav_detection_deleted"||c.diagnostic_code=="clamav_detection_retained")?600:(event.kind==OperationalKind::external_event_started || event.kind==OperationalKind::external_event_finished || event.kind==OperationalKind::external_event_problem)?256:128) ||
             c.diagnostic_code.size() > 96 || std::any_of(c.diagnostic_code.begin(), c.diagnostic_code.end(),
                 [](unsigned char b) { return !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'); }) ||
             (!c.source_ip.empty() && !ipv4(c.source_ip)) ||
@@ -392,7 +392,7 @@ bool valid_operational_entry(const AlphaOperationalLogEntry& e) noexcept {
                 c.account_id != 0 || event.outcome != OperationalOutcome::registration_closed)) ||
             (c.durable_session_id.valid() && !c.account_id && !c.verified_account_id) ||
             ((c.committed_account_id || c.verified_account_id) && !c.generation) ||
-            ((c.resource_id == 0) != c.resource_name.empty())) return false;
+            ((c.resource_id == 0) != c.resource_name.empty() && !(event.kind==OperationalKind::external_event_problem && !c.resource_name.empty() && !c.resource_id))) return false;
         if (!c.caller.empty()) { const auto name = normalize_account_name(c.caller); if (!name || *name != c.caller) return false; }
         if (!c.attempted_name.empty()) { const auto name = normalize_account_name(c.attempted_name); if (!name || *name != c.attempted_name) return false; }
         const bool control = event.kind == OperationalKind::node_enabled || event.kind == OperationalKind::node_disabled;

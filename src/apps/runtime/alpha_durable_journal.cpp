@@ -53,11 +53,15 @@ public:
     bool publish_other_board(const app::OtherBoardLogRecord& value) {
         std::lock_guard<std::mutex> lock(mutex);
         if(stopping)return false;
-        return publisher->publish_other_board(value);
+        return drain(false) && publisher->publish_other_board(value);
     }
-    bool publish_attention(const app::AttentionRecord& value) {
-        std::lock_guard<std::mutex> lock(mutex);
-        return publisher->publish_attention(value);
+    bool drain(bool flush) {
+        for(unsigned i=0;i<256;++i) {
+            const auto outcome=publisher->drain_alert(static_cast<app::IClock&>(clock).unix_seconds(),flush);
+            if(outcome!=app::JournalPublishResult::published)
+                return outcome==app::JournalPublishResult::no_record;
+        }
+        return true;
     }
     app::JournalPublishResult publish_one_caller() {
         std::lock_guard<std::mutex> lock(mutex);
@@ -103,12 +107,11 @@ public:
             bool retry_wait = false;
             auto retry_delay = std::chrono::milliseconds(250);
             for (;;) {
-                std::optional<app::AttentionRecord> next;
                 bool ending{};
                 {
                     std::unique_lock<std::mutex> lock(mutex);
-                    const auto ready = [this] { return stopping || notified || !queue.empty(); };
-                    if (!caller_work) changed.wait(lock, ready);
+                    const auto ready = [this] { return stopping || notified; };
+                    if (!caller_work) changed.wait_for(lock,std::chrono::seconds(1),ready);
                     else if (retry_wait) (void)changed.wait_for(lock, retry_delay, ready);
                     if (notified) {
                         caller_work = true;
@@ -117,18 +120,9 @@ public:
                     }
                     notified = false;
                     ending = stopping;
-                    if (!queue.empty()) { next = std::move(queue.front()); queue.pop_front(); }
+                    if(!drain(ending)) degraded();
                 }
-                if (next && !publish_attention(*next)) degraded();
                 if (ending) {
-                    // Bounded shutdown publication, no DNS/caller waits or full
-                    // historical backlog drain. Remaining caller intents stay in SQLite.
-                    for (unsigned i = 0; i < 32; ++i) {
-                        std::optional<app::AttentionRecord> item;
-                        { std::lock_guard<std::mutex> lock(mutex);
-                          if (!queue.empty()) { item = std::move(queue.front()); queue.pop_front(); } }
-                        if (item && !publish_attention(*item)) degraded();
-                    }
                     for (unsigned i = 0; i < 4; ++i) {
                         const auto last = publish_one_caller();
                         if (last == app::JournalPublishResult::unavailable) degraded();
@@ -167,7 +161,6 @@ public:
     std::unique_ptr<app::DurableJournalPublisher> publisher;
     std::mutex mutex;
     std::condition_variable changed;
-    std::deque<app::AttentionRecord> queue; // at most 32 records, each <=1024 rendered bytes
     std::thread worker;
     bool started{false}, stopping{false}, notified{false};
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -251,13 +244,15 @@ bool AlphaDurableJournal::other_board(const app::OtherBoardLogRecord& record) co
 }
 void AlphaDurableJournal::attention(app::AttentionRecord record) const noexcept {
     try {
-        // Validate before retaining. No unbounded or arbitrary strings enter queue.
-        if (!app::render_attention_journal(record, [](std::int64_t) {
-                return std::optional<std::string>("2000-01-01 00:00:00"); })) { impl_->degraded(); return; }
-        { std::lock_guard<std::mutex> lock(impl_->mutex);
-          if (impl_->stopping || impl_->queue.size() >= 32) { impl_->degraded(); return; }
-          impl_->queue.push_back(std::move(record)); }
-        impl_->changed.notify_one();
+        bool queued=false;
+        {
+            std::lock_guard<std::mutex> lock(impl_->mutex);
+            if(!impl_->stopping) {
+                queued=impl_->publisher->queue_alert(record);
+                if(!queued && impl_->drain(true)) queued=impl_->publisher->queue_alert(record);
+            }
+        }
+        if(!queued) impl_->degraded();
     } catch (...) { impl_->degraded(); }
 }
 void AlphaDurableJournal::activity(app::Identifier128 session, const app::CallerActivity& event,

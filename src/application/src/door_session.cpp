@@ -320,7 +320,7 @@ std::optional<DoorMenuExit> run_door_session(const DoorSessionPorts& p){
             *outcome==DoorEnd::unavailable&&launch.value->door.program.binary_io?"This Door requires Telnet BINARY in both directions.":
             *outcome==DoorEnd::unavailable?"This Door's program support is unavailable on this host.":
             *outcome==DoorEnd::launch_failed?"The Door could not be started. You are back in "+path.back().name+".":
-            *outcome==DoorEnd::returned||*outcome==DoorEnd::escaped||*outcome==DoorEnd::operator_terminated?"Returned from "+launch.value->door.name+".":"The Door session ended. You are back in "+path.back().name+".";
+            *outcome==DoorEnd::returned||*outcome==DoorEnd::nonzero_exit||*outcome==DoorEnd::escaped||*outcome==DoorEnd::operator_terminated?"Returned from "+launch.value->door.name+".":"The Door session ended. You are back in "+path.back().name+".";
         // Deliberately retain the exact path/page and launching Menu ID.
     }
 }

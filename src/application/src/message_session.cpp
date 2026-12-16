@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/message_session.hpp"
 #include "sfx/application/message_presentation.hpp"
 #include "sfx/application/ftn.hpp"
@@ -254,6 +255,7 @@ std::optional<std::string> MessageCallerSession::action(MenuAction action){
                 return "Conference selection could not be saved. Please try again.";
         }
         selected_=MessageArea{next.group,next.echo,next.configuration_revision};
+        caller_event(CallerActivityKind::message_area,next.group.name+" / "+next.echo.name);
         const auto choice=p.terminal.read_key({"message.change.read",
             "Read Msg Conference #"+std::to_string(next.echo.conference_number)+" - \""+next.group.name+": "+next.echo.name+"\"? [Y/n] ",
             {'Y','N'},'Y'});

@@ -4,8 +4,31 @@
 #include "sfx/adapters/storage/sqlite_storage.hpp"
 #include "sfx/application/new_caller_names.hpp"
 #include <memory>
+#include <chrono>
 
 namespace sfx::apps::runtime {
+
+class DoorVisit final {
+    const std::string name_;
+    const std::chrono::steady_clock::time_point start_{std::chrono::steady_clock::now()};
+    bool closed_{};
+public:
+    explicit DoorVisit(const std::string& name):name_(name) {
+        application::caller_event(application::CallerActivityKind::door_entered,name_);
+    }
+    void finish(std::string_view reason) noexcept {
+        if(closed_) return;
+        closed_=true;
+        try {
+            const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now()-start_).count();
+            application::caller_event(application::CallerActivityKind::door_returned,
+                name_.substr(0,76)+" ("+std::string(reason)+", "+std::to_string(seconds)+"s)");
+        } catch(...) {}
+    }
+    ~DoorVisit(){ finish("interrupted"); }
+};
+
 
 // One bounded writer per Runtime. No caller, socket, assignment or listener is
 // retained by this service. It stops before its authoritative storage dependency.

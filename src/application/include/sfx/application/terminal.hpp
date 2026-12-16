@@ -193,6 +193,7 @@ void explicitly_erase_terminal_secret(std::string& value) noexcept;
 
 class ICallerTerminal {
 public:
+    std::string selected_graphics{};
     virtual ~ICallerTerminal() = default;
 
     virtual TerminalOutcome set_text_style(TerminalTextStyle style) = 0;

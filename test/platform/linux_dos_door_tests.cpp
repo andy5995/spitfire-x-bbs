@@ -80,7 +80,7 @@ int main(int argc,char** argv){try{
         check(observed.result.end==(lose?app::DoorEnd::caller_disconnected:app::DoorEnd::escaped)&&observed.result.cleanup_complete&&fs::is_empty(root/"node/1"),"actual DOS disconnect/escape cleanup");
     }
     const auto failed=run(door,caller,options,"!");report(failed,"DOS exit seven");
-    check(failed.result.end==app::DoorEnd::launch_failed&&failed.result.exit_code==7&&failed.result.cleanup_complete,"DOS nonzero exit retained");
+    check(failed.result.end==app::DoorEnd::nonzero_exit&&failed.result.exit_code==7&&failed.result.cleanup_complete,"DOS nonzero exit retained");
     std::atomic<unsigned> barrier{};auto second=caller;second.node=2;second.alias="DOS Caller Two";second.account=43;
     auto a=std::async(std::launch::async,[&]{return run(door,caller,options,"node-one q",app::DoorEnd::returned,false,&barrier);});
     auto b=std::async(std::launch::async,[&]{return run(door,second,options,"node-two q",app::DoorEnd::returned,false,&barrier);});

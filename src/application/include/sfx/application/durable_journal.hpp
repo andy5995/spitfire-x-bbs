@@ -30,6 +30,8 @@ public:
     DurableJournalPublisher(ICallerJournalStorage& storage, IDurableJournalFiles& files, JournalLocalTime time)
         : storage_(storage), files_(files), time_(std::move(time)) {}
     JournalPublishResult publish_one_caller() noexcept;
+    bool queue_alert(AttentionRecord) noexcept;
+    JournalPublishResult drain_alert(std::int64_t now,bool flush) noexcept;
     bool publish_attention(const AttentionRecord&) noexcept;
     bool publish_other_board(const OtherBoardLogRecord&) noexcept;
     bool configure(const LoggingConfiguration& value) noexcept {

@@ -6,7 +6,7 @@
     },
     {
       "path": "docs/sysop/assets/search-index.js",
-      "sha256": "58F7CC6430E88F285DB03F8F182B713BFBE225A70A13D7A4737893602942478B"
+      "sha256": "17D89E94D4584822E599EE4C8688520C3114FA0CC9FCFDA134ACF559EDE070E3"
     },
     {
       "path": "docs/sysop/assets/search.js",
@@ -30,7 +30,7 @@
     },
     {
       "path": "docs/sysop/daily-operation.html",
-      "sha256": "E77E88FBF4BEB5C3CF3C03677C254FE42578CB19C644F1365B125F47C8C073A5"
+      "sha256": "1692FCEB21AFD67B897C10621D955BE581BD7BFF6B639835F31BB16ED410F011"
     },
     {
       "path": "docs/sysop/doors.html",

@@ -368,6 +368,7 @@ struct StartSessionRequest {
     int journal_ansi{-1};
     bool journal_new_registration{false};
     std::int64_t journal_registration_utc{0}; // actual retained account-commit audit time
+    std::string journal_graphics{};
 };
 
 struct PersistSessionProgressRequest {

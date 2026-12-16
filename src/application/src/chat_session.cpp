@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/chat_session.hpp"
 #include "sfx/application/caller_inactivity.hpp"
 #include <algorithm>
@@ -415,7 +416,14 @@ bool ChatCallerSession::help(bool private_mode){
         }
     }return true;
 }
-bool ChatCallerSession::private_chat(){const auto me=hub_.participant(identity_);const ChatRoomId prior_room=me?me->room:ChatRoomId{};auto history=std::move(history_);auto draft=std::move(draft_);const auto version=history_version_;history_.clear();draft_.clear();history_version_=plain_seen_=0;plain_ready_=false;auto exit=ChatExit::main_menu;const auto intro=ports_.private_igs?ports_.private_igs():std::nullopt;const auto ok=(!intro || *intro)&&run_conversation(true,exit);hub_.end(identity_,ports_.now());hub_.end_operator(identity_,ports_.now());if(prior_room)hub_.join(identity_,prior_room);history_=std::move(history);draft_=std::move(draft);history_version_=version;plain_seen_=version;plain_ready_=false;private_return_to_menu_=true;return ok;}
+bool ChatCallerSession::private_chat(){
+    const auto partner=hub_.peer(identity_);
+    const auto participant=partner?hub_.participant(*partner):std::nullopt;
+    const auto who=participant?"Private with "+participant->name:
+        hub_.operator_active(identity_)?std::string("Sysop"):std::string("Private");
+    caller_event(CallerActivityKind::chat_entered,who);
+    const auto me=hub_.participant(identity_);const ChatRoomId prior_room=me?me->room:ChatRoomId{};auto history=std::move(history_);auto draft=std::move(draft_);const auto version=history_version_;history_.clear();draft_.clear();history_version_=plain_seen_=0;plain_ready_=false;auto exit=ChatExit::main_menu;const auto intro=ports_.private_igs?ports_.private_igs():std::nullopt;const auto ok=(!intro || *intro)&&run_conversation(true,exit);caller_event(CallerActivityKind::chat_left,who);
+    hub_.end(identity_,ports_.now());hub_.end_operator(identity_,ports_.now());if(prior_room)hub_.join(identity_,prior_room);history_=std::move(history);draft_=std::move(draft);history_version_=version;plain_seen_=version;plain_ready_=false;private_return_to_menu_=true;return ok;}
 std::optional<bool> ChatCallerSession::page_sysop(){
     if(ports_.ansi()&&!present(menu_text_sgr(7)))return {};
     hub_.safe(identity_,true);const auto request=hub_.page(identity_,ports_.now());
@@ -425,6 +433,7 @@ std::optional<bool> ChatCallerSession::page_sysop(){
     };
     if(request.code!=ChatResult::ok)return comment(request.code==ChatResult::busy?"You already have a pending page or chat.":"The Sysop is not available for chat.");
     try {if(ports_.page_accepted)ports_.page_accepted();}catch(...){/* audio is optional */}
+    caller_event(CallerActivityKind::sysop_page);
     struct Cancel {ChatHub& hub;ChatIdentity id;std::uint64_t request;~Cancel(){hub.cancel_page(id,request);}} cancel{hub_,identity_,request.request};
     if(!present("\r\nSysop paged. Waiting up to 30 seconds; Q cancels.\r\n"))return {};
     for(;;){
@@ -473,7 +482,7 @@ std::optional<ChatExit> ChatCallerSession::menu_action(MenuAction action){
     if(!present("\r\nThat Chat Room is not available. Your selection has not changed.\r\n"))return {};
     return ChatExit::chat_menu;
 }
-std::optional<ChatExit> ChatCallerSession::enter(ChatRoomId room){const auto joined=hub_.join(identity_,room);if(joined!=ChatResult::ok){if(!present("\r\n"+std::string(chat_result_text(joined))+"\r\n"))return {};return ChatExit::chat_menu;}selected_room_=room;history_.clear();draft_.clear();history_version_=plain_seen_=0;plain_ready_=false;show_roster();auto exit=ChatExit::chat_menu;const auto ok=run_conversation(false,exit);hub_.leave(identity_);if(!ok)return {};return exit;}
+std::optional<ChatExit> ChatCallerSession::enter(ChatRoomId room){const auto joined=hub_.join(identity_,room);if(joined!=ChatResult::ok){if(!present("\r\n"+std::string(chat_result_text(joined))+"\r\n"))return {};return ChatExit::chat_menu;}selected_room_=room;caller_event(CallerActivityKind::chat_entered,"Room "+std::to_string(room));history_.clear();draft_.clear();history_version_=plain_seen_=0;plain_ready_=false;show_roster();auto exit=ChatExit::chat_menu;const auto ok=run_conversation(false,exit);hub_.leave(identity_);caller_event(CallerActivityKind::chat_left,"Room "+std::to_string(selected_room_));if(!ok)return {};return exit;}
 bool ChatCallerSession::run_conversation(bool private_mode,ChatExit& exit){
     hub_.safe(identity_,true);if(!redraw(private_mode))return false;unsigned escape{};std::uint64_t escape_at{};bool discard_lf{};
     for(;;){if(!ports_.refresh())return false;
@@ -523,6 +532,8 @@ bool ChatCallerSession::run_conversation(bool private_mode,ChatExit& exit){
                 if(valid){
                     const auto r=hub_.join(identity_,static_cast<ChatRoomId>(n));
                     if(r==ChatResult::ok&&selected_room_!=n){
+                        caller_event(CallerActivityKind::chat_left,"Room "+std::to_string(selected_room_));
+                        caller_event(CallerActivityKind::chat_entered,"Room "+std::to_string(n));
                         selected_room_=static_cast<ChatRoomId>(n);
                         history_.clear();
                         show_roster();
