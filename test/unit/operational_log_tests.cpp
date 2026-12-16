@@ -23,6 +23,14 @@ app::AlphaOperationalLogEntry entry(app::OperationalKind kind = app::Operational
     return app::make_operational_entry(1, 1788731908, {kind, {}, caller()});
 }
 void goldens_and_classification() {
+    for(auto kind:{app::OperationalKind::external_event_finished,app::OperationalKind::external_event_problem}) {
+        app::OperationalContext ctx;
+        ctx.epoch=id(1);ctx.origin_sequence=1;ctx.resource_id=5;
+        ctx.resource_name=std::string(80,'A')+": skipped because schedule progress could not be recorded";
+        const auto item=app::make_operational_entry(1,1788731908,{kind,{},ctx});
+        const auto decoded=app::decode_operational_record(app::encode_operational_record(item),2);
+        require(decoded && decoded->message.find(ctx.resource_name)!=std::string::npos,"full length event reason retained");
+    }
     auto e = entry();
     require(app::valid_operational_entry(e), "anonymous assigned event validates");
     require(app::render_operational_line(e, "2026-09-06 14:58:28") ==

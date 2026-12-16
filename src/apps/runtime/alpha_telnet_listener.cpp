@@ -978,7 +978,6 @@ public:
         bool cleaned{false};
         bool ended_recorded{false};
         bool registration_started{false}, registration_abandoned{false};
-        std::int64_t main_menu_utc{0};
         application::OperationalContext log_context;
         std::optional<application::CallerStage> last_log_stage;
         const application::HostnameSubscription hostname_subscription;
@@ -1102,15 +1101,6 @@ public:
                 durable->attention(std::move(event));
             } catch (...) { owner.journal->mark_durable_journal_failed(); }
         }
-        void journal_main_menu() noexcept {
-            if (!ready || !main_menu_utc) return;
-            try {
-                refresh_hostname();
-                const auto snapshot = state->snapshot();
-                durable->activity(ready->durable_session_id,
-                    {application::CallerActivityKind::main_menu, main_menu_utc, {}}, snapshot.hostname);
-            } catch (...) { owner.journal->mark_durable_journal_failed(); }
-        }
         void cancel() {
             state->cancel();
             socket.interrupt();
@@ -1183,7 +1173,7 @@ public:
                 log(application::OperationalKind::registration_abandoned, workflow_reason(result.code));
             }
             if (ready) {
-                journal_main_menu(); // same idempotent transition, latest exactly gated PTR hint
+
                 // The accounting provider owns charged time, including operator
                 // pauses. A raw elapsed fallback would reintroduce paused time
                 // and disagree with its per-day totals during finalization.
@@ -1499,6 +1489,11 @@ public:
 
         bool run_menus(application::IInteractiveSessionByteStream& stream) {
             using namespace application;
+            auto current_graphics=ready->initial_graphics;
+            CallerAuditScope audit([&](const CallerActivity& activity) {
+                if(activity.kind==CallerActivityKind::main_menu) refresh_hostname();
+                durable->activity(ready->durable_session_id,activity,state->snapshot().hostname);
+            });
             CallerMenuNotice notice;
             CallerInactivity inactivity(GetTickCount64(),authenticated_afk_minutes,live_sysop.load());
             const auto refresh=[&] {
@@ -1996,6 +1991,11 @@ public:
                     if (*choice.key=='Q' || *choice.key=='q')return std::string{};
                     const auto mode = picker.selected(*choice.key);
                     if (apply_graphics_choice(terminal,mode)!=TerminalOutcome::completed)return std::nullopt;
+                    if(current_graphics!=terminal.selected_graphics) {
+                        application::caller_event(application::CallerActivityKind::graphics_change,
+                            current_graphics+" to "+terminal.selected_graphics);
+                        current_graphics=terminal.selected_graphics;
+                    }
                     ready->graphics=mode==CallerGraphicsChoice::ascii?GraphicsMode::ascii:GraphicsMode::ansi;
                     return std::string{};
                 }
@@ -2139,6 +2139,7 @@ public:
             };
             ports.safe_boundary=[&](std::string_view){return true;};
 #include "alpha_caller_doors.inc"
+            if(ready->quick_logon) application::caller_event(application::CallerActivityKind::quick_logon);
             return run_menu_session(ports,MenuId::main,!ready->quick_logon);
         }
 
@@ -2334,8 +2335,6 @@ public:
                 log_context.correlation_id = ready->correlation_id;
                 log(application::OperationalKind::authenticated);
                 stage(application::CallerStage::main_menu);
-                main_menu_utc = owner.clock.unix_seconds();
-                journal_main_menu();
 
                 menus_active=true;
                 if (owner.caller_interlock) owner.caller_interlock(AlphaCallerBoundary::menu);

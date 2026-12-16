@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/menu_session.hpp"
 #include "sfx/application/caller_help.hpp"
 #include "sfx/application/caller_inactivity.hpp"
@@ -132,6 +133,10 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
         !ports.save_preferences || !ports.action || !ports.utc_now) return false;
     if(static_cast<unsigned>(initial_menu)>static_cast<unsigned>(MenuId::qwk)||
        static_cast<unsigned>(initial_menu)==3||static_cast<unsigned>(initial_menu)==4) return false;
+    const auto quick_logoff = [&ports] {
+        caller_event(CallerActivityKind::quick_logoff);
+        return !ports.door_event || ports.door_event(DoorAutomaticEvent::logoff);
+    };
     MenuId location=initial_menu;
     std::optional<MenuId> published_location;
     MenuInputDecoder input;
@@ -171,6 +176,25 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
         };
         if(published_location!=location){
             if(ports.menu_entered)ports.menu_entered(location);
+            if(location==MenuId::main) caller_event(CallerActivityKind::main_menu);
+            else {
+                const char* title=nullptr;
+                switch(location) {
+                case MenuId::messages: title="MESSAGES"; break;
+                case MenuId::files: title="FILES"; break;
+                case MenuId::doors: title="DOORS"; break;
+                case MenuId::bulletins: title="BULLETINS"; break;
+                case MenuId::door_bulletins: title="DOOR BULLETINS"; break;
+                case MenuId::chat: title="CHAT"; break;
+                case MenuId::settings: title="SETTINGS"; break;
+                case MenuId::file_groups: title="FILE GROUPS"; break;
+                case MenuId::file_areas: title="FILE AREAS"; break;
+                case MenuId::batch_transfer: title="BATCH TRANSFER"; break;
+                case MenuId::qwk: title="QWK"; break;
+                default: break;
+                }
+                if(title) caller_event(CallerActivityKind::menu,title);
+            }
             published_location=location;
             if(!confirming_logoff && location==MenuId::messages && !std::exchange(visited_messages,true) &&
                !show_menu_intro(ports,*state,TrustedDisplayIdentity::messages_first_visit))return false;
@@ -459,7 +483,7 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             const auto result=ports.door_command({location,static_cast<char>(key),door_commands->revision,door_commands->door_revision});
             if(!result)return false;
             event=*result;input.discard_pending();
-            if(ports.menu_entered)ports.menu_entered(location);
+            published_location.reset();
             continue;
         }
         const auto route=route_menu(shown,static_cast<unsigned char>(key),current->access,current->configuration_revision);
@@ -471,8 +495,10 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             case MenuAction::open:
                 if(ports.file_navigation){const auto allowed=ports.file_navigation(location,route.destination);if(!allowed)return false;if(!*allowed)break;}
                 if(route.destination==MenuId::doors && ports.doors){
+                    caller_event(CallerActivityKind::menu,"DOORS");
+                    published_location.reset();
                     const auto result=ports.doors();if(!result)return false;
-                    if(*result==DoorMenuExit::quick_goodbye){input.discard_pending();return !ports.door_event||ports.door_event(DoorAutomaticEvent::logoff);}
+                    if(*result==DoorMenuExit::quick_goodbye){input.discard_pending();return quick_logoff();}
                     if(*result==DoorMenuExit::confirmed_goodbye){
                         input.discard_pending();const auto latest=ports.snapshot();
                         return latest&&finish_goodbye(ports,*latest);
@@ -483,6 +509,8 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                     // logoff question or the returning main menu.
                     input.discard_pending();
                 }else if(route.destination==MenuId::bulletins) {
+                    caller_event(CallerActivityKind::menu,"BULLETINS");
+                    published_location.reset();
                     const auto outcome=run_bulletin_session(ports,ports.previous_login_utc);
                     if(outcome==BulletinOutcome::failed) return false;
                     confirming_logoff=outcome==BulletinOutcome::goodbye;
@@ -491,12 +519,14 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             case MenuAction::chat_room: case MenuAction::chat_rooms: case MenuAction::chat_text: {
                 if(!ports.chat){event="Chat is unavailable.";break;}
                 const auto result=ports.chat(route.action);if(!result)return false;input.discard_pending();
-                if(*result==ChatExit::quick_goodbye)return !ports.door_event||ports.door_event(DoorAutomaticEvent::logoff);
+                if(*result==ChatExit::quick_goodbye)return quick_logoff();
                 confirming_logoff=*result==ChatExit::goodbye;
                 location=*result==ChatExit::main_menu?MenuId::main:MenuId::chat;
                 break;
             }
             case MenuAction::library_vault:
+                caller_event(CallerActivityKind::menu,"LIBRARY VAULT");
+                published_location.reset();
                 if (!run_library_vault(ports,*current)) return false;
                 input.completed_action();
                 break;
@@ -508,12 +538,14 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                     request.context=current->context;
                     if(ports.show_igs_page)if(const auto igs=ports.show_igs_page(request,true)) {
                         if(!*igs)return false;
+                        caller_event(CallerActivityKind::newsletter,"Main Menu");
                         break;
                     }
                     auto newsletter=ports.artwork(request);
                     if(newsletter.available() && prepare_acknowledged_display(newsletter.program->terminal_program,current->graphics,
                         current->preferences.preferences.color?current->preferences.preferences.color:current->default_color)) {
                         if(!ports.display(newsletter.program->terminal_program)) return false;
+                        caller_event(CallerActivityKind::newsletter,"Main Menu");
                         break;
                     }
                     event=newsletter.code==TrustedDisplaySelectionCode::not_found
@@ -524,7 +556,7 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
                 event=std::string(unavailable_menu_feature); break;
             }
             case MenuAction::goodbye: confirming_logoff=true;input.discard_pending();break;
-            case MenuAction::quick_goodbye: input.discard_pending();return !ports.door_event||ports.door_event(DoorAutomaticEvent::logoff);
+            case MenuAction::quick_goodbye: input.discard_pending();return quick_logoff();
             case MenuAction::color: color_picker=true;highlighted=current->preferences.preferences.color+1U;break;
             case MenuAction::transfer_preference:
                 if(ports.transfer_preference && ports.save_transfer_preference) transfer_picker=true;
@@ -558,6 +590,10 @@ bool run_menu_session(const MenuSessionPorts& ports, MenuId initial_menu,bool lo
             case MenuAction::other_boards: case MenuAction::system_information:
             case MenuAction::sysop_utilities:
             case MenuAction::password: case MenuAction::graphics: case MenuAction::online: {
+                if(route.action==MenuAction::sysop_utilities && current->access.sysop_authorized) {
+                    caller_event(CallerActivityKind::menu,"SYSOP UTILITIES");
+                    published_location.reset();
+                }
                 const auto result=ports.action(route.action);if(!result)return false;event=*result;break;
             }
         }

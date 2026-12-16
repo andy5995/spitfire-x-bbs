@@ -129,6 +129,10 @@ public:
     application::StorageResult<std::optional<application::CallerJournalPublication>> caller_publication();
     application::StorageStatus prepare_caller_publication(const application::CallerJournalPublication&);
     application::StorageStatus acknowledge_caller_publication(std::int64_t caller_number);
+    application::StorageStatus enqueue_alert(const application::PendingAlert& value);
+    application::StorageResult<std::optional<application::PendingAlert>> oldest_alert();
+    application::StorageStatus prepare_alert(const application::PendingAlert& value);
+    application::StorageStatus ack_alert(std::int64_t id);
     application::StorageResult<application::AccountRecord> find_account_by_name(std::string_view candidate);
     application::StorageResult<application::AccountRecord> find_account_by_id(application::AccountId account_id);
     application::StorageResult<std::string> door_user_key(application::AccountId account_id);

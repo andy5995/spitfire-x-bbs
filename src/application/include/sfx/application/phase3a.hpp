@@ -338,6 +338,7 @@ struct AuthenticatedCallerReady {
     std::optional<DurableSessionCleanup> durable_cleanup{};
     std::optional<std::int64_t> previous_login_utc{};
     bool quick_logon{false};
+    std::string initial_graphics{};
 };
 
 bool valid_authenticated_caller_ready(

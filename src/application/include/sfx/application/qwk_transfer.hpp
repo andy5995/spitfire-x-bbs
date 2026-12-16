@@ -9,6 +9,18 @@ namespace sfx::application {
 struct QwkTransferRequest {MessageActor actor;std::string board_id;std::int64_t board_revision{};};
 enum class QwkTransferCode : std::uint8_t {completed,unavailable,refused,cancelled,disconnected,failed};
 enum class QwkTransferRefusal : std::uint8_t {none,extension,too_large,content,skipped};
+// Fixed journal labels only. Never include a packet path, diagnostic or mail metadata.
+// Call after an unsuccessful relay, including a receipt with no reply source.
+inline std::string_view qwk_failure_label(bool upload,QwkTransferCode code,QwkTransferRefusal refusal) noexcept {
+    if(code==QwkTransferCode::cancelled || refusal==QwkTransferRefusal::skipped) return {};
+    if(code==QwkTransferCode::disconnected) return upload?"REP upload interrupted":"QWK download interrupted";
+    if(code==QwkTransferCode::refused || refusal!=QwkTransferRefusal::none) return upload?"REP upload rejected":"QWK download refused";
+    if(code==QwkTransferCode::unavailable) return upload?"REP upload unavailable":"QWK download unavailable";
+    return upload?"REP upload failed":"QWK download failed";
+}
+inline std::string_view qwk_import_failure_label(bool absence_confirmed) noexcept {
+    return absence_confirmed?"REP import failed":"REP import unconfirmed";
+}
 struct QwkReceiveResult {
     QwkTransferCode code{QwkTransferCode::failed};
     QwkTransferRefusal refusal{QwkTransferRefusal::none};

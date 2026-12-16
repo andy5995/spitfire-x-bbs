@@ -7,7 +7,7 @@
                         struct LocalStateRestore {Connection& caller;std::uint64_t sequence;~LocalStateRestore(){caller.door_active=false;caller.state->end_door(sequence);}} restore{*this,sequence};
                         const auto record=[&](const char* code,OperationalOutcome outcome){auto context=log_context;context.resource_id=launch.door.id;context.resource_name=launch.door.name;context.diagnostic_code=std::string("door_")+code;owner.add_log(OperationalKind::stage_changed,std::move(context),outcome);};
                         record("entered",OperationalOutcome::normal);
-                        (void)owner.storage.append_caller_activity(ready->durable_session_id,{CallerActivityKind::door_entered,owner.clock.unix_seconds(),launch.door.name},state->snapshot().hostname);
+                        DoorVisit visit(launch.door.name);
                         bool telnet_owned=false;
                         if(!ssh){telnet_owned=static_cast<AlphaTelnetStream&>(*transport).begin_gateway();if(!telnet_owned){last_menu_outcome=InteractiveStreamOutcome::disconnected;return {};}}
                         struct LocalTransportRestore {Connection& caller;bool telnet;~LocalTransportRestore(){if(telnet&&!static_cast<AlphaTelnetStream&>(*caller.transport).end_gateway()){caller.last_menu_outcome=InteractiveStreamOutcome::disconnected;shutdown(caller.socket.get(),SD_BOTH);}}} transport_restore{*this,telnet_owned};
@@ -81,10 +81,10 @@
                             owner.add_log(OperationalKind::stage_changed,std::move(context),OperationalOutcome::unavailable);
                         }
 
-                        if(!result.cleanup_complete){state->cleanup_health->failed=true;last_menu_outcome=InteractiveStreamOutcome::disconnected;record("cleanup_failed",OperationalOutcome::terminal_failure);return {};}
+                        if(!result.cleanup_complete){state->cleanup_health->failed=true;last_menu_outcome=InteractiveStreamOutcome::disconnected;record("cleanup_failed",OperationalOutcome::terminal_failure);visit.finish("cleanup_failed");return {};}
                         record(door_result_code(result.end),result.end==DoorEnd::returned?OperationalOutcome::normal:OperationalOutcome::cancelled);
                         if(result.cleanup_command_failed)record("cleanup_command_failed",OperationalOutcome::terminal_failure);
-                        (void)owner.storage.append_caller_activity(ready->durable_session_id,{CallerActivityKind::door_returned,owner.clock.unix_seconds(),launch.door.name},state->snapshot().hostname);
+                        visit.finish(door_visit_result(result));
                         if(result.end==DoorEnd::game_disconnect){state->stopping=true;shutdown(socket.get(),SD_BOTH);}
                         return result.end;
                     }

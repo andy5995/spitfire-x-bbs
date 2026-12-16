@@ -976,6 +976,7 @@ private:
             account.account_id, session_.node().value(), now};
         session_commit.session.journal_transport = protocol_ == AuthenticationProtocol::ssh ? "SSH" : "Telnet";
         session_commit.session.journal_source_ip = source_ip_;
+        session_commit.session.journal_graphics = dependencies_.terminal.selected_graphics;
         session_commit.session.journal_ansi = graphics_ == GraphicsMode::ansi ? 1 : 0;
         session_commit.session.journal_new_registration = true;
         session_commit.session.journal_registration_utc = committed_utc_;
@@ -1047,6 +1048,7 @@ private:
         ready.node_id = session_.node().value();
         ready.security_level = *account.security_level;
         ready.graphics = graphics_;
+        ready.initial_graphics = dependencies_.terminal.selected_graphics;
         ready.display_name = *account.display_name;
         ready.previous_login_utc=pre_commit_statistics.last_successful_login_utc_seconds;
         ready.durable_cleanup = std::move(durable_cleanup_);

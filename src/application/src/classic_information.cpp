@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/classic_information.hpp"
 #include "sfx/application/file_presentation.hpp"
 #include <algorithm>
@@ -225,9 +226,13 @@ BulletinOutcome run_bulletin_session(const MenuSessionPorts& ports,std::optional
         }
         if(choice->kind==MenuInputKind::number && choice->value>=1 && choice->value<=99) {
             const auto display=request(TrustedDisplayIdentity::bulletin_page,*current,choice->value);
+            const auto viewed=[&] {
+                caller_event(CallerActivityKind::bulletin,"#"+std::to_string(choice->value));
+                feedback.clear();
+            };
             if(ports.show_igs_page)if(const auto shown=ports.show_igs_page(display,true)) {
                 if(!*shown)return BulletinOutcome::failed;
-                feedback.clear();continue;
+                viewed();continue;
             }
             const bool has_image=current->graphics==GraphicsMode::ansi && ports.bulletin_image &&
                 ports.bulletin_image(choice->value,current->columns,current->rows,false).has_value();
@@ -235,7 +240,7 @@ BulletinOutcome run_bulletin_session(const MenuSessionPorts& ports,std::optional
                 auto image = ports.bulletin_jxl(choice->value,current->columns,current->rows);
                 if (image && prepare_acknowledged_display(image->program,current->graphics,std::uint8_t{7},true)) {
                     if (!ports.display(image->program)) return BulletinOutcome::failed;
-                    feedback.clear();
+                    viewed();
                     continue;
                 }
             }
@@ -243,18 +248,18 @@ BulletinOutcome run_bulletin_session(const MenuSessionPorts& ports,std::optional
                 auto image=ports.bulletin_image(choice->value,current->columns,current->rows,true);
                 if(image && prepare_acknowledged_display(image->program,current->graphics,std::uint8_t{7},true)) {
                     if(!ports.display(image->program)) return BulletinOutcome::failed;
-                    feedback.clear();
+                    viewed();
                     continue;
                 }
             }
             if(ports.show_direct_bulletin)if(const auto shown=ports.show_direct_bulletin(display)){
                 if(!*shown)return BulletinOutcome::failed;
-                feedback.clear();continue;
+                viewed();continue;
             }
             auto selected=ports.artwork(display);
             if(selected.available() && prepare_acknowledged_display(selected.program->terminal_program,current->graphics,std::uint8_t{7},true)) {
                 if(!ports.display(selected.program->terminal_program)) return BulletinOutcome::failed;
-                feedback.clear();
+                viewed();
             } else if(has_image || (ports.inspect_igs && ports.inspect_igs(display)))
                 feedback="This bulletin needs a compatible graphics terminal.";
             else feedback="Bulletin "+std::to_string(choice->value)+" is unavailable at this time.";
@@ -356,11 +361,16 @@ bool offer_login_newsletter(const MenuSessionPorts& ports,std::optional<std::int
         if(choice->kind!=MenuInputKind::redraw && !(choice->kind==MenuInputKind::command && choice->value=='Y')) continue;
         const auto current=ports.snapshot();if(!current) return false;
         const auto display=request(TrustedDisplayIdentity::sfnewsletter,*current);
-        if(ports.show_igs_page)if(const auto shown=ports.show_igs_page(display,true))return *shown;
+        if(ports.show_igs_page)if(const auto shown=ports.show_igs_page(display,true)) {
+            if(*shown)caller_event(CallerActivityKind::newsletter,"Logon");
+            return *shown;
+        }
         newsletter=ports.artwork(display);
         if(!newsletter.available()) return rows(ports,*current,{{MenuTextRole::feedback,"Newsletter is unavailable at this time. Please try again later."}});
-        return prepare_acknowledged_display(newsletter.program->terminal_program,current->graphics,std::uint8_t{7}) &&
-            ports.display(newsletter.program->terminal_program);
+        if(!prepare_acknowledged_display(newsletter.program->terminal_program,current->graphics,std::uint8_t{7}) ||
+            !ports.display(newsletter.program->terminal_program))return false;
+        caller_event(CallerActivityKind::newsletter,"Logon");
+        return true;
     }
 }
 std::optional<std::string> run_other_board_session(const MenuSessionPorts& ports,ICallerTerminal& terminal,

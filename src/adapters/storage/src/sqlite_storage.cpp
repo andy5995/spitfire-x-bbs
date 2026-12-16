@@ -264,6 +264,10 @@ public:
     application::StorageResult<std::optional<application::CallerJournalPublication>> caller_publication() { return account_repository_.caller_publication(); }
     application::StorageStatus prepare_caller_publication(const application::CallerJournalPublication& value) { return account_repository_.prepare_caller_publication(value); }
     application::StorageStatus acknowledge_caller_publication(std::int64_t number) { return account_repository_.acknowledge_caller_publication(number); }
+    application::StorageStatus enqueue_alert(const application::PendingAlert& value) { return account_repository_.enqueue_alert(value); }
+    application::StorageResult<std::optional<application::PendingAlert>> oldest_alert() { return account_repository_.oldest_alert(); }
+    application::StorageStatus prepare_alert(const application::PendingAlert& value) { return account_repository_.prepare_alert(value); }
+    application::StorageStatus ack_alert(std::int64_t id) { return account_repository_.ack_alert(id); }
     application::StorageStatus persist_session_progress(const application::PersistSessionProgressRequest& value) { return account_repository_.persist_session_progress(value); }
     application::MutationResult finalize_session(const application::FinalizeSessionRequest& value) { return account_repository_.finalize_session(value); }
     application::StorageResult<application::AccountRecord> find_account_by_name(std::string_view value) { return account_repository_.find_account_by_name(value); }
@@ -684,6 +688,10 @@ application::StorageStatus SqliteStorage::mark_caller_recovered(application::Ide
 application::StorageResult<std::optional<application::CallerJournalPublication>> SqliteStorage::caller_publication() { return impl_->caller_publication(); }
 application::StorageStatus SqliteStorage::prepare_caller_publication(const application::CallerJournalPublication& value) { return impl_->prepare_caller_publication(value); }
 application::StorageStatus SqliteStorage::acknowledge_caller_publication(std::int64_t number) { return impl_->acknowledge_caller_publication(number); }
+application::StorageStatus SqliteStorage::enqueue_alert(const application::PendingAlert& value) { return impl_->enqueue_alert(value); }
+application::StorageResult<std::optional<application::PendingAlert>> SqliteStorage::oldest_alert() { return impl_->oldest_alert(); }
+application::StorageStatus SqliteStorage::prepare_alert(const application::PendingAlert& value) { return impl_->prepare_alert(value); }
+application::StorageStatus SqliteStorage::ack_alert(std::int64_t id) { return impl_->ack_alert(id); }
 application::StorageStatus SqliteStorage::persist_session_progress(const application::PersistSessionProgressRequest& value) { return impl_->persist_session_progress(value); }
 application::MutationResult SqliteStorage::finalize_session(const application::FinalizeSessionRequest& value) { return impl_->finalize_session(value); }
 application::StorageResult<application::AccountRecord> SqliteStorage::find_account_by_name(std::string_view value) { return impl_->find_account_by_name(value); }

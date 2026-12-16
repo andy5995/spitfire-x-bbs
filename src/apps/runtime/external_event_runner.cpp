@@ -353,7 +353,7 @@ struct ExternalEventRunner::Impl {
             if (run.process) {
                 if (const auto code = run.process->poll()) {
                     log(event, *code ? Kind::external_event_problem : Kind::external_event_finished,
-                        "finished with exit code " + std::to_string(*code), *code ? "command_failed" : "");
+                        "finished with exit code " + std::to_string(*code)+" after "+std::to_string((mono-run.since)/1000)+"s", *code ? "command_failed" : "");
                     done = true;
                 } else if (!run.warned && event.warn_minutes && elapsed >= event.warn_minutes) {
                     log(event, Kind::external_event_problem, "still running after " +

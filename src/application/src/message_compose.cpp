@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/message_compose.hpp"
 #include "sfx/application/message_presentation.hpp"
 #include "sfx/application/message_editor_help.hpp"
@@ -454,6 +455,26 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
     MessageEditorScreen rendered;
     bool line_banner=false;
     const auto reset_terminal=[&]{return p.dimensions().ansi?p.write("\x1b[?7h\x1b[0m\r\n"):true;};
+    const auto log_saved=[&](const CommittedMessage& saved_message) noexcept {
+        if(current_target.kind!=MessageKind::public_echo) {
+            caller_event(CallerActivityKind::private_sent);
+            return;
+        }
+        const auto kind=parent?CallerActivityKind::message_reply:CallerActivityKind::message_post;
+        // Use the same caller-visible numbering as the reader. A catalog
+        // change or a failed lookup cannot undo an already committed post.
+        try {
+            const auto area=p.storage.message_area(*actor,current_target.echo);
+            if(area && area.value && area.value->echo.id==current_target.echo &&
+               area.value->group.revision==context.value->group_revision &&
+               area.value->echo.revision==context.value->echo_revision) {
+                caller_event(kind,public_message_reference(area.value->group.name,area.value->echo.name,
+                    area.value->echo.conference_number,saved_message.area_number));
+                return;
+            }
+        } catch(...) {}
+        caller_event(kind,"Conference unavailable");
+    };
     const auto draft_snapshot=[&]{return SavedMessageDraft{p.operation(),current_target,parent,to,editor.draft().subject(),editor.text()};};
     const auto autosave=[&](TerminalOutcome outcome){
         if(!features || outcome!=TerminalOutcome::disconnected || uncertain)return;
@@ -606,7 +627,7 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
             if(uncertain){
                 const auto known=p.storage.message_commit_outcome(*uncertain);
                 if(!known || !known.value){if(!say(p,"Save outcome remains uncertain. Retry reconciliation; do not send a new operation."))return MessageComposeOutcome::failed;continue;}
-                if(known.value->committed){say(p,"Message saved.");return MessageComposeOutcome::saved;}
+                if(known.value->committed){log_saved(*known.value->committed);say(p,"Message saved.");return MessageComposeOutcome::saved;}
                 const bool was_upload=uncertain->original_source.has_value();
                 uncertain.reset();refresh_context=true;
                 // A rejected upload does not turn the retained old draft into
@@ -672,9 +693,9 @@ MessageComposeOutcome compose_local_message_detail(const MessageComposePorts& p,
             actor=p.actor();if(!actor)return MessageComposeOutcome::failed;
             CommitMessageRequest request{*actor,p.operation(),*context.value,editor.draft().subject(),std::move(body),{},draft_token};
             const auto saved=p.storage.commit_message(request);
-            if(saved && saved.value){say(p,current_target.kind==MessageKind::private_ftn?"NetMail saved and queued. Link delivery is pending.":"Message saved.");return MessageComposeOutcome::saved;}
+            if(saved && saved.value){log_saved(*saved.value);say(p,current_target.kind==MessageKind::private_ftn?"NetMail saved and queued. Link delivery is pending.":"Message saved.");return MessageComposeOutcome::saved;}
             const auto known=p.storage.message_commit_outcome(request);
-            if(known && known.value && known.value->committed){say(p,current_target.kind==MessageKind::private_ftn?"NetMail saved and queued. Link delivery is pending.":"Message saved.");return MessageComposeOutcome::saved;}
+            if(known && known.value && known.value->committed){log_saved(*known.value->committed);say(p,current_target.kind==MessageKind::private_ftn?"NetMail saved and queued. Link delivery is pending.":"Message saved.");return MessageComposeOutcome::saved;}
             if(!known || !known.value)uncertain=request;
             else refresh_context=true;
             if(!say(p,uncertain?"Save outcome is uncertain; retain this draft and reconcile before any retry.":"Message was not saved. The connected draft is retained; access or limits may have changed."))return MessageComposeOutcome::failed;

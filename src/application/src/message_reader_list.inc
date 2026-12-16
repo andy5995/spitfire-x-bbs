@@ -268,6 +268,9 @@ Chosen list_headers(const MessageReaderPorts& p,const MessageQueryContext& conte
             const auto changed=p.storage.set_message_list_deleted(*actor,context,header.identity.id,header.list_deleted,deleted,header.list_delete_scope);
             if(changed.succeeded()){
                 header.list_deleted=deleted;
+                if(header.target.kind==MessageKind::public_echo)
+                    caller_event(deleted?CallerActivityKind::message_marked:CallerActivityKind::message_restored,reference(header));
+                else caller_event(deleted?CallerActivityKind::private_marked:CallerActivityKind::private_restored);
                 notice=deleted?"Message deleted.":"Message restored.";
             }else{
                 notice="Message change unconfirmed.";

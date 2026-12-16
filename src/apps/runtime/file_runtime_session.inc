@@ -79,6 +79,10 @@
                     result=service.status(task.job);
                 }
                 if(result.code==LocalAccountResultCode::ok&&result.state==FileManagementJobState::completed){
+                    application::caller_event(application::CallerActivityKind::file_admin,
+                        std::string(request.removal_mode==FileRemovalMode::listing_only?"Removed listing":
+                         request.removal_mode==FileRemovalMode::payload_only?"Deleted payload":"Deleted file and listing")+
+                         " #"+std::to_string(request.file.value));
                     if(request.removal_mode==FileRemovalMode::listing_only)return "Listing removed. File kept on disk.";
                     if(request.removal_mode==FileRemovalMode::payload_only)return "File deleted. Offline record kept.";
                     return "File deleted and listing removed.";

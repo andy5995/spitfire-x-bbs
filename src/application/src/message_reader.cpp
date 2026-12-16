@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "sfx/application/message_reader.hpp"
 #include "sfx/application/message_presentation.hpp"
 #include "sfx/application/message_source.hpp"
@@ -29,7 +30,7 @@ Chosen next_header(const MessageReaderPorts& p,const MessageQueryContext& c,Mess
         cursor=*page.value->next;
     }
 }
-std::string reference(const MessageHeader& h){return h.target.kind==MessageKind::private_ftn?"NetMail #"+std::to_string(h.identity.id.value):h.target.kind==MessageKind::private_local?(h.remote_author?"Private NetMail #":"Private local mail #")+std::to_string(h.identity.id.value):h.group_name+" / "+h.echo_name+" ("+std::to_string(h.conference_number)+") #"+std::to_string(h.identity.area_number);}
+std::string reference(const MessageHeader& h){return h.target.kind==MessageKind::private_ftn?"NetMail #"+std::to_string(h.identity.id.value):h.target.kind==MessageKind::private_local?(h.remote_author?"Private NetMail #":"Private local mail #")+std::to_string(h.identity.id.value):public_message_reference(h.group_name,h.echo_name,h.conference_number,h.identity.area_number);}
 #include "message_reader_list.inc"
 #include "message_reader_pager.inc"
 TerminalOutcome display_body(const MessageReaderPorts& p,const OpenedMessage& message,ReaderPager& pager){
@@ -138,6 +139,11 @@ bool follow_message_thread(const MessageReaderPorts& p,const MessageQueryContext
         ReaderPager pager(ports);
         pager.footer_rows(2);
         const auto result=display_body(ports,*open.value,pager);
+        if(result==TerminalOutcome::completed) {
+            if(open.value->header.target.kind==MessageKind::public_echo)
+                caller_event(CallerActivityKind::message_read,reference(open.value->header));
+            else caller_event(CallerActivityKind::private_read);
+        }
         if(failed_input(result))return false;
         if(pager.message_command=='Q' || result==TerminalOutcome::cancelled)return true;
         for(;;){
@@ -211,6 +217,10 @@ MessageReaderOutcome read_local_messages(const MessageReaderPorts& p,const Messa
         pager.footer_rows(1+std::count_if(commands.operations.begin(),commands.operations.end(),[](const auto& op){return op.kind==TerminalDisplayOperationKind::logical_newline;}));
         const auto output=display_body(p,*opened.value,pager);
         if(failed_input(output))return MessageReaderOutcome::failed;
+        if(output==TerminalOutcome::completed) {
+            if(header.target.kind==MessageKind::public_echo) caller_event(CallerActivityKind::message_read,reference(header));
+            else caller_event(CallerActivityKind::private_read);
+        }
         for(;;){
             actor=p.actor();if(!actor)return MessageReaderOutcome::failed;
             const auto authority=p.storage.message_delete_authority(*actor);
@@ -303,9 +313,13 @@ MessageReaderOutcome read_local_messages(const MessageReaderPorts& p,const Messa
                         if(!removed && removed.status.code==StorageErrorCode::permission_denied)break;
                     }
                     if(!removed){pager.notice(p.sysop_review_only?"Deletion refused: the message is Permanent or access changed.":"Deletion refused; remove Permanent status first.");continue;}
+                    if(header.target.kind==MessageKind::public_echo)
+                        caller_event(CallerActivityKind::message_deleted,reference(header));
+                    else caller_event(CallerActivityKind::private_deleted);
                     if(!say(p,"Message permanently deleted."))return MessageReaderOutcome::failed;
                 }else{
                     const auto removed=p.storage.remove_private_inbox_item(*actor,header.identity.id);if(!removed){pager.notice("Inbox removal failed; no removal is claimed.");continue;}
+                    caller_event(CallerActivityKind::inbox_removed);
                     if(!say(p,"Removed from your inbox. Sender copy retained."))return MessageReaderOutcome::failed;
                 }
                 header.position.reverse=false;manual=false;selected=next_header(p,context,header.position);

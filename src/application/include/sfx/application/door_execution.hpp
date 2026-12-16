@@ -11,7 +11,8 @@ enum class RloginEnd : std::uint8_t;
 enum class DoorEnd : std::uint8_t {
     returned, escaped, operator_terminated, caller_disconnected, shutdown,
     authority_lost, calling_time, inactivity, launch_failed, handshake_failed,
-    transport_failed, backpressure_timeout, busy, unavailable, game_disconnect
+    transport_failed, backpressure_timeout, busy, unavailable, game_disconnect,
+    nonzero_exit, signaled
 };
 DoorEnd door_end(RloginEnd) noexcept;
 const char* door_result_code(DoorEnd) noexcept;
@@ -29,6 +30,7 @@ struct DoorProgramResult {
     bool work_preserved{};
     std::string retained_location; // safe relative job-folder description only
 };
+std::string door_visit_result(const DoorProgramResult&);
 // Runtime-wide ownership, not a visible node-number lock. A live multiuser
 // lease still blocks a later single-user snapshot, and vice versa.
 class DoorReservations final {

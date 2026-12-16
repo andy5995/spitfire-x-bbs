@@ -323,7 +323,11 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             if(socket_io&&output_closed&&!exited){if(!socket_closed_at)socket_closed_at=now;if(now-socket_closed_at>=100){result.end=settings.can_disconnect?app::DoorEnd::game_disconnect:app::DoorEnd::returned;break;}}
             Sleep(2);
         }
-        DWORD exit_code{};if(GetExitCodeProcess(child.process.get(),&exit_code))result.exit_code=exit_code==STILL_ACTIVE&&socket_closed_at&&!settings.can_disconnect?0:exit_code;
+        if(WaitForSingleObject(child.process.get(),0)==WAIT_OBJECT_0){
+            DWORD exit_code{};
+            require(GetExitCodeProcess(child.process.get(),&exit_code)!=FALSE,"door_exit_unavailable");
+            result.exit_code=exit_code;
+        }
         if(result.end==app::DoorEnd::caller_disconnected){
             if(socket_io)shutdown(parent.value,SD_SEND);else input.close();
             const auto until=GetTickCount64()+5000;while(WaitForSingleObject(child.process.get(),20)==WAIT_TIMEOUT&&GetTickCount64()<until){
@@ -331,10 +335,10 @@ app::DoorProgramResult run_alpha_local_door(const Path& root,const std::wstring&
             }
         }
         result.cleanup_complete=child.stop();
-        if(result.end==app::DoorEnd::returned&&result.exit_code!=0)result.end=app::DoorEnd::launch_failed;
+        if(result.end==app::DoorEnd::returned&&result.exit_code!=0)result.end=app::DoorEnd::nonzero_exit;
         result.diagnostic=app::door_result_code(result.end);
         }
-    }catch(const std::exception& e){result.diagnostic=e.what();result.end=channel.stop?channel.stop().value_or(app::DoorEnd::launch_failed):app::DoorEnd::launch_failed;if(result.diagnostic=="door_drop_file_in_use_or_existing")result.end=app::DoorEnd::busy;result.cleanup_complete=child.stop();}
+    }catch(const std::exception& e){result.diagnostic=e.what();const auto failure=launched?app::DoorEnd::transport_failed:app::DoorEnd::launch_failed;result.end=channel.stop?channel.stop().value_or(failure):failure;if(result.diagnostic=="door_drop_file_in_use_or_existing")result.end=app::DoorEnd::busy;result.cleanup_complete=child.stop();}
     if(launched&&disposable_door_result(result)&&!door.program.cleanup_command.empty()){
         Child cleanup;
         try{

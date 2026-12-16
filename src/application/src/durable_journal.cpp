@@ -57,6 +57,58 @@ JournalPublishResult DurableJournalPublisher::publish_one_caller() noexcept {
         return complete_intent(intent) ? JournalPublishResult::published : JournalPublishResult::unavailable;
     } catch (...) { return JournalPublishResult::unavailable; }
 }
+bool DurableJournalPublisher::queue_alert(AttentionRecord record) noexcept {
+    try {
+        PendingAlert item;
+        item.first_utc=record.utc_seconds;
+        if(!record.occurrences || record.occurrences>INT64_MAX) return false;
+        item.hits=static_cast<std::int64_t>(record.occurrences);
+        record.occurrences=1;
+        const auto body=render_attention_journal(record,time_);
+        if(!body || body->size()<20) return false;
+        item.block=*body;
+        // Compare all typed fields, including signatures omitted from the visible summary.
+        item.signature=std::to_string(static_cast<unsigned>(record.kind))+"|"+body->substr(17);
+        for(bool flag:{record.definitions_usable,record.scanner_problem,record.deletion_confirmed,
+                       record.deletion_journal_confirmed}) item.signature+=flag?'1':'0';
+        for(const auto& sig:record.signatures) item.signature+=std::to_string(sig.size())+":"+sig;
+        return storage_.enqueue_alert(item).succeeded();
+    } catch(...) {return false;}
+}
+JournalPublishResult DurableJournalPublisher::drain_alert(std::int64_t now,bool flush) noexcept {
+    constexpr auto failure=JournalPublishResult::unavailable;
+    constexpr auto kind=DurableJournalKind::attention;
+    try {
+        const auto oldest=storage_.oldest_alert();
+        if(!oldest || !oldest.value) return failure;
+        if(!*oldest.value) return JournalPublishResult::no_record;
+        auto item=**oldest.value;
+        if(item.file_identity.empty() && !flush && now>=item.first_utc && item.first_utc>now-60)
+            return JournalPublishResult::no_record;
+        auto state=files_.inspect(kind);
+        if(!state || item.block.size()<2 || item.block.substr(item.block.size()-2)!="\r\n") return failure;
+        if(item.file_identity.empty()) {
+            if(item.hits>1) item.block.insert(item.block.size()-2," | Occurrences "+std::to_string(item.hits));
+            if(!complete_boundary(files_,kind,*state)) return failure;
+            const auto max_bytes=static_cast<std::uint64_t>(limits_.attention.size_mib)*1024*1024;
+            if(state->bytes+item.block.size()>max_bytes) {
+                if(!files_.archive_and_reopen(kind)) return failure;
+                state=files_.inspect(kind);
+                if(!state || state->bytes+item.block.size()>max_bytes) return failure;
+            }
+            item.file_identity=state->identity;
+            item.offset=state->bytes;
+            if(!storage_.prepare_alert(item)) return failure;
+        }
+        if(state->identity!=item.file_identity || state->bytes<item.offset ||
+           state->bytes>item.offset+item.block.size()) return failure;
+        const auto written=static_cast<std::size_t>(state->bytes-item.offset);
+        if(files_.read(kind,item.offset,written)!=item.block.substr(0,written) ||
+           !files_.append(kind,*state,std::string_view(item.block).substr(written)) ||
+           !storage_.ack_alert(item.id)) return failure;
+        return JournalPublishResult::published;
+    } catch(...) {return failure;}
+}
 bool DurableJournalPublisher::publish_attention(const AttentionRecord& record) noexcept {
     try {
         const auto block = render_attention_journal(record, time_);

@@ -1,3 +1,4 @@
+#include "sfx/application/caller_journal.hpp"
 #include "alpha_caller_files.hpp"
 #include "sfx/application/qwk.hpp"
 #include <algorithm>
@@ -69,7 +70,12 @@ CallerFileBatchResult AlphaCallerFileTransfers::upload(const std::vector<app::Fi
             prepared.push_back({i,*wire,std::move(intake)});
         }catch(...){result.files[i].detail="Upload preparation failed. No acceptance is claimed.";}}
         for(auto& entry:prepared){auto* intake=entry.intake.get();inst::require(intake->record().staged_object.has_value(),"file_transfer_stage_unbound");items.push_back({entry.wire,intake->record().maximum_bytes,*intake->record().staged_object,[intake]{return intake->receive_handle();}});}
-        if(items.empty())return result;const auto received=transfer.run(file_transfer_detail::Direction::receive,items,protocol);result.connected=received.code!=NativeFileTransferCode::disconnected;
+        if(items.empty())return result;
+        for(const auto& part:prepared) {
+            const auto& name=result.files[part.index].name;
+            app::caller_event(app::CallerActivityKind::transfer_start,"Upload starting "+name.substr(name.find_last_of("/\\")+1));
+        }
+        const auto received=transfer.run(file_transfer_detail::Direction::receive,items,protocol);result.connected=received.code!=NativeFileTransferCode::disconnected;
         bool control_disposable=received.code==NativeFileTransferCode::completed&&received.files.size()==prepared.size();
         for(std::size_t i=0;i<prepared.size();++i){auto& entry=prepared[i];auto& out=result.files[entry.index];const auto& requested=queue[entry.index];
             const bool complete=received.code==NativeFileTransferCode::completed&&received.files.size()==prepared.size()&&received.files[i].completed&&live(*actor,config.value->policy.catalog_revision);
@@ -123,6 +129,11 @@ CallerFileBatchResult AlphaCallerFileTransfers::download(const std::vector<app::
     if(prepared.empty())return result;
     try{
         std::vector<NativeFileTransferItem> items;for(auto& p:prepared){auto* lease=&p.lease;items.push_back({p.wire,std::max<std::uint64_t>(1,p.reservation.payload.bytes),lease->native_object_identity(),[lease]{return lease->duplicate_transfer_handle(false);}});}
+        
+        for(const auto& part:prepared) {
+            const auto& name=result.files[part.index].name;
+            app::caller_event(app::CallerActivityKind::transfer_start,"Download starting "+name.substr(name.find_last_of("/\\")+1));
+        }
         const auto sent=transfer.run(file_transfer_detail::Direction::send,items,protocol);result.connected=sent.code!=NativeFileTransferCode::disconnected;
         for(std::size_t i=0;i<prepared.size();++i){auto& p=prepared[i];auto& out=result.files[p.index];out.detail="Download incomplete. No success counted.";
             if(sent.code!=NativeFileTransferCode::completed||sent.files.size()!=prepared.size())continue;

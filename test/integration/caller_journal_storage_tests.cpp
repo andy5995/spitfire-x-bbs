@@ -28,7 +28,9 @@ void fresh(const std::filesystem::path& root) {
     sfx::test::FakeStoragePathPolicy paths;
     db::SqliteStorageSettings settings; settings.data_directory = root; settings.utc_now = [] { return 1788990000; };
     db::SqliteStorage storage(settings, paths);
-    check(storage.start().succeeded(), "fresh journal storage startup");
+    const auto startup=storage.start();
+    if(!startup) std::cerr<<startup.operation<<"\n";
+    check(startup.succeeded(), "fresh journal storage startup");
 check(storage.health().schema_version == sfx::test::shipping_schema_version, "exact current schema with classic information");
     app::StageInitialSysopRequest stage; stage.display_name = "Journal Sysop"; stage.credential = credential(); stage.audit = audit(1);
     const auto staged = storage.stage_initial_sysop(stage); check(staged && staged.account_id, "fixture account stages");
@@ -84,7 +86,74 @@ check(storage.health().schema_version == sfx::test::shipping_schema_version, "ex
     check(reopened.acknowledge_caller_publication(number).succeeded(), "publication acknowledgement commits");
     check(reopened.pending_caller_journals(false, 16).value->empty(), "acknowledged block never requeued");
     check(reopened.pending_caller_journals(true, 16).value->size() == 3, "remaining independent incomplete callers retained");
-    check(reopened.shutdown().succeeded(), "reopened storage clean stop");
+    const auto active = reopened.pending_caller_journals(true, 16);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto caller = (*active.value)[i].session.session_id;
+        if(i==0) {
+            const app::CallerActivity evt{app::CallerActivityKind::main_menu,1788990001,{},1};
+            auto second=evt; second.sequence=2;
+            check(reopened.append_caller_activity(caller,evt,{}).succeeded() &&
+                  reopened.append_caller_activity(caller,second,{}).succeeded() &&
+                  reopened.append_caller_activity(caller,evt,{}).succeeded(),"ordered identical events and retry");
+            const auto rows=reopened.pending_caller_journals(true,16);
+            check(rows && rows.value && rows.value->front().activities.size()==3 &&
+                rows.value->front().activities.back().sequence==2,"two legitimate actions retained");
+        }
+        const unsigned total = i == 0 ? 33 : i == 1 ? 500 : 1025;
+        for (unsigned j = i==0?3:1; j < total; ++j) {
+            const auto kind = j % 2 ? app::CallerActivityKind::door_entered : app::CallerActivityKind::door_returned;
+            check(reopened.append_caller_activity(caller, {kind, 1788990000+j, "Long door name " + std::to_string(j)}, "").succeeded(), "long session append");
+            if (j == 31 || j == 32 || j == 99 || j == 499 || j == 1023) {
+                const auto view = reopened.pending_caller_journals(true, 16);
+                check(view && view.value && view.value->front().activities.size() == j+1 &&
+                      !view.value->front().activities_omitted, "boundary readback");
+            }
+        }
+        if (i==2) {
+            const app::CallerActivity quick{app::CallerActivityKind::quick_logoff,1788991099,{},1100};
+            check(reopened.append_caller_activity(caller,quick,{}).succeeded() &&
+                reopened.append_caller_activity(caller,quick,{}).succeeded(),"quick exit after limit, retry");
+        }
+        const auto end = i == 0 ? app::SessionOutcomeCode::disconnected :
+            i == 1 ? app::SessionOutcomeCode::timed_out : app::SessionOutcomeCode::normal;
+        check(reopened.finalize_session({caller, 1100, 1788991100, end, id(400+static_cast<unsigned>(i))}).succeeded(), "long call closes");
+        const auto completed = reopened.pending_caller_journals(false,16);
+        check(completed && completed.value && completed.value->size() == 1, "independent finalization");
+        const auto& row = completed.value->front();
+        check(row.activities.size() == (i == 2 ? 1024 : total) && row.activities_omitted == (i == 2), "overflow accounted");
+        for (std::size_t j = i==0?3:1; j < row.activities.size(); ++j)
+            check(row.activities[j].configured_label == "Long door name " + std::to_string(j), "preserved session order");
+        auto block = app::render_caller_journal(row, [](std::int64_t) { return std::optional<std::string>{"2026-09-09 12:00:00"}; });
+        if(i==2)check(row.quick_logoff && block && block->find("used Quick Logoff")!=std::string::npos,
+                      "quick exit does not displace any recorded activities");
+        check(block && (block->find("Activity limit reached (1,024)") != std::string::npos) == (i == 2) &&
+              block->find("Duration: 00:18:20") != std::string::npos, "readable long session record");
+        check(reopened.prepare_caller_publication({row.caller_number,"1:3",11000000,*block}).succeeded(), "large append past 10 MiB");
+        check(reopened.acknowledge_caller_publication(row.caller_number).succeeded(), "long publication committed");
+    }
+    app::PendingAlert notice;
+    notice.first_utc=1788990000; notice.signature="alert"; notice.block="test\r\n";
+    check(reopened.enqueue_alert(notice).succeeded(),"queue alert");
+    notice.first_utc+=59;
+    check(reopened.enqueue_alert(notice).succeeded(),"merge within window");
+    ++notice.first_utc;
+    check(reopened.enqueue_alert(notice).succeeded(),"new 60 second window");
+    for(int i=2;i<=256;++i) {
+        notice.signature="distinct"+std::to_string(i);
+        check(reopened.enqueue_alert(notice).succeeded()==(i!=256),"bounded independent alert count");
+    }
+    auto pending_notice=**reopened.oldest_alert().value;
+    check(pending_notice.hits==2,"exact repeat count");
+    pending_notice.file_identity="test"; pending_notice.offset=18;
+    check(reopened.prepare_alert(pending_notice).succeeded(),"retain append intent");
+    check(reopened.shutdown().succeeded(),"restart after publication intent");
+    db::SqliteStorage retry(settings,paths);
+    check(retry.start().succeeded(),"open after alert interruption");
+    const auto retained=**retry.oldest_alert().value;
+    check(retained.id==pending_notice.id && retained.file_identity=="test" && retained.offset==18 &&
+        retry.ack_alert(retained.id).succeeded(),"recover and acknowledge exact intent");
+    check((**retry.oldest_alert().value).hits==1,"next window independent");
+    check(retry.shutdown().succeeded(), "reopened storage clean stop");
 }
 void migration(const std::filesystem::path& root) {
     std::filesystem::create_directories(root);
@@ -113,6 +182,26 @@ void migration(const std::filesystem::path& root) {
     {
         internal::SqliteConnection old(file, SQLITE_OPEN_READONLY, std::chrono::milliseconds(100), false);
         check(internal::validate_sfx_baseline_database(old.get(), true), "failed upgrade preserves exact old schema and ledger");
+    }
+    settings.bootstrap_boundary_hook = [](std::string_view point) {
+        return point == "before-expanded-journal-migration-commit" ?
+            app::StorageStatus{app::StorageErrorCode::io, "test schema 34 rollback"} : app::StorageStatus::success();
+    };
+    { db::SqliteStorage refused(settings, paths); check(!refused.start(), "fail before schema 34 commit"); }
+    {
+        internal::SqliteConnection old(file, SQLITE_OPEN_READONLY, std::chrono::milliseconds(100), false);
+        check(old.scalar_int64("PRAGMA user_version","rolled back") == 33 &&
+            internal::validate_sfx_shipping_database(old.get(), true), "exact v33 schema and integrity after rollback");
+    }
+    settings.bootstrap_boundary_hook = [](std::string_view point) {
+        return point == "before-attention-migration-commit" ?
+            app::StorageStatus{app::StorageErrorCode::io, "test schema 35 rollback"} : app::StorageStatus::success();
+    };
+    { db::SqliteStorage refused(settings, paths); check(!refused.start(), "fail before schema 35 commit"); }
+    {
+        internal::SqliteConnection old(file, SQLITE_OPEN_READONLY, std::chrono::milliseconds(100), false);
+        check(old.scalar_int64("PRAGMA user_version","rolled back") == 34 &&
+            internal::validate_sfx_shipping_database(old.get(), true), "exact v34 schema and integrity after rollback");
     }
     settings.bootstrap_boundary_hook = {};
     db::SqliteStorage upgraded(settings, paths);

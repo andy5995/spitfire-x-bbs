@@ -94,6 +94,8 @@ inline TerminalOutcome apply_graphics_choice(ICallerTerminal& terminal, CallerGr
     const auto styled = terminal.set_text_style(choice==CallerGraphicsChoice::ascii
         ? TerminalTextStyle::plain : TerminalTextStyle::ogsf_ansi);
     if (styled!=TerminalOutcome::completed) return styled;
+    constexpr const char* names[]={"ANSI","ASCII","IGS","BIG","APC"};
+    terminal.selected_graphics=names[static_cast<unsigned>(choice)];
     switch (choice) {
     case CallerGraphicsChoice::igs: terminal.choose_igs(true); break;
     case CallerGraphicsChoice::big: terminal.choose_big(); break;

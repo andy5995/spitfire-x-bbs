@@ -36,8 +36,15 @@ const char* door_result_code(DoorEnd value) noexcept {
     case DoorEnd::busy:return "busy";
     case DoorEnd::unavailable:return "unavailable";
     case DoorEnd::game_disconnect:return "game_disconnect";
+    case DoorEnd::nonzero_exit:return "nonzero_exit";
+    case DoorEnd::signaled:return "signaled";
     }
     return "unknown";
+}
+std::string door_visit_result(const DoorProgramResult& result) {
+    if(result.end==DoorEnd::nonzero_exit) return "exit_code "+std::to_string(result.exit_code);
+    if(result.end==DoorEnd::signaled) return "signal "+std::to_string(result.exit_code-128);
+    return door_result_code(result.end);
 }
 DoorReservations::Lease::~Lease(){
     if(!released_){std::lock_guard<std::mutex> lock(shared_->mutex);shared_->slots[id_].quarantined=true;}

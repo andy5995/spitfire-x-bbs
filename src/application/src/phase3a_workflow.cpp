@@ -686,6 +686,8 @@ private:
             dependencies_.terminal.choose_igs(!offer_big && offer_igs && (key == 'C' || key == 'c'));
             if (offer_big && key == '3') dependencies_.terminal.choose_big();
             const bool ascii = (offer_big || offer_apc) ? key == '2' : key == 'N' || key == 'n' || key == 'B' || key == 'b';
+            dependencies_.terminal.selected_graphics=ascii?"ASCII":offer_big && key=='3'?"BIG":
+                !offer_big && offer_igs && (key=='C'||key=='c')?"IGS":"ANSI";
             graphics_ = ascii ? GraphicsMode::ascii : GraphicsMode::ansi;
             const auto styled = dependencies_.terminal.set_text_style(graphics_ == GraphicsMode::ansi
                 ? TerminalTextStyle::ogsf_ansi : TerminalTextStyle::plain);
@@ -1466,6 +1468,7 @@ private:
             account.account_id, session_.node().value(), now};
         commit.session.journal_transport = protocol_ == AuthenticationProtocol::ssh ? "SSH" : "Telnet";
         commit.session.journal_source_ip = source_ip_;
+        commit.session.journal_graphics = dependencies_.terminal.selected_graphics;
         commit.session.journal_ansi = graphics_ == GraphicsMode::ansi ? 1 : 0;
         commit.successful_source = {dependencies_.identifiers.generate(),
             account.account_id, source_ip_, protocol_, now};
@@ -1579,6 +1582,7 @@ private:
         ready.node_id = session_.node().value();
         ready.security_level = *account.security_level;
         ready.graphics = graphics_;
+        ready.initial_graphics = dependencies_.terminal.selected_graphics;
         ready.display_name = *account.display_name;
         ready.previous_login_utc=pre_commit_statistics.last_successful_login_utc_seconds;
         ready.quick_logon=quick_logon;

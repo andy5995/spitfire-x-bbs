@@ -456,6 +456,10 @@ public:
     bool menus(Caller& caller,app::AuthenticatedCallerReady& ready,app::IInteractiveSessionByteStream& stream,
         bool ssh,[[maybe_unused]] int socket,AlphaTrustedDisplays& displays,UnixIgsDisplays& igs){
         auto config=caller.settings->configuration;const auto& local=caller.settings->local;const auto& zone=caller.settings->zone;
+        auto current_graphics=ready.initial_graphics;
+        app::CallerAuditScope audit([&](const app::CallerActivity& activity) {
+            durable->activity(ready.durable_session_id,activity,{});
+        });
         auto assignment=caller.assignment;assignment->authenticated(ready.display_name,ready.account_id);
         caller.log_context.account_id=ready.account_id;caller.log_context.caller=ready.display_name;caller.log_context.durable_session_id=ready.durable_session_id;
         caller.log(app::OperationalKind::authenticated); // The journal emits the typed login sound once.
@@ -723,6 +727,11 @@ public:
                 if(*choice.key=='Q' || *choice.key=='q')return std::string{};
                 const auto mode=picker.selected(*choice.key);
                 if(app::apply_graphics_choice(terminal,mode)!=app::TerminalOutcome::completed)return {};
+                    if(current_graphics!=terminal.selected_graphics) {
+                        application::caller_event(application::CallerActivityKind::graphics_change,
+                            current_graphics+" to "+terminal.selected_graphics);
+                        current_graphics=terminal.selected_graphics;
+                    }
                 ready.graphics=mode==app::CallerGraphicsChoice::ascii?app::GraphicsMode::ascii:app::GraphicsMode::ansi;
                 return std::string{};
             }
@@ -841,7 +850,7 @@ public:
         ports.door_bulletin_updates=[&](std::int64_t previous)->std::optional<std::vector<app::DoorBulletinNotice>>{const auto actor=message_actor();if(!actor)return {};const auto result=database().door_bulletin_changes(*actor,previous);return result&&result.value?result.value:std::nullopt;};
         ports.notifications=[&]{return notifications;};
         ports.utc_now=[&]{return clock.unix_seconds();};
-        ports.menu_entered=[&](app::MenuId menu){assignment->menu_entered(menu);(void)chat_refresh();if(menu==app::MenuId::main)durable->activity(ready.durable_session_id,{app::CallerActivityKind::main_menu,clock.unix_seconds(),{}},{});};
+        ports.menu_entered=[&](app::MenuId menu){assignment->menu_entered(menu);(void)chat_refresh();};
         app::DoorSessionPorts doors{database(),ports,{},{},{}};
         const auto bulletin_sources=host::door_bulletin_sources(root,store.file_bindings(),[weak=std::weak_ptr<AlphaOperationalJournal>(journal)](app::DoorBulletinId id,std::string_view diagnostic){if(const auto log=weak.lock())log->problem(app::AttentionKind::door_bulletin_unavailable,"Door Bulletin "+std::to_string(id.value),std::string(diagnostic));});
         doors.bulletin_refresh=[&](app::DoorBulletinId id,app::TrustedDisplaySelectionRequest request,std::int64_t revision){const auto actor=message_actor();if(!actor)return app::DoorBulletinRefreshResult{{app::StorageErrorCode::permission_denied,"Caller session ended"},{},{},{}};return app::refresh_door_bulletin(database(),{false,*actor},id,std::move(request),bulletin_sources,revision);};
@@ -938,10 +947,11 @@ public:
                 drop.file_time=*label;drop.file_time[10]='T';drop.file_time+=offset;
             }
             record_door(launch.door.id,launch.door.name,"door_entered",app::DoorEnd::returned);
-            durable->activity(ready.durable_session_id,{app::CallerActivityKind::door_entered,clock.unix_seconds(),launch.door.name},{});
+            DoorVisit visit(launch.door.name);
             auto prefix=terminal.take_binary_input_prefix();clean=false;
             if(telnet&&launch.door.program.binary_io&&!telnet->negotiate_gateway_binary(prefix.bytes)){
                 clean=true;
+                visit.finish("binary_unavailable");
                 record_door(launch.door.id,launch.door.name,"door_telnet_binary_unavailable",app::DoorEnd::unavailable);
                 return app::DoorEnd::unavailable;
             }
@@ -956,10 +966,10 @@ public:
             if(result.diagnostic.rfind("door_dos_",0)==0&&result.diagnostic.size()<=96&&
                std::all_of(result.diagnostic.begin(),result.diagnostic.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';}))
                 record_door(launch.door.id,launch.door.name,result.diagnostic,app::DoorEnd::unavailable);
-            if(!clean){record_door(launch.door.id,launch.door.name,"door_cleanup_failed",app::DoorEnd::launch_failed);return {};}
+            if(!clean){visit.finish("cleanup_failed");record_door(launch.door.id,launch.door.name,"door_cleanup_failed",app::DoorEnd::launch_failed);return {};}
             record_door(launch.door.id,launch.door.name,std::string("door_")+app::door_result_code(result.end),result.end);
             if(result.cleanup_command_failed)record_door(launch.door.id,launch.door.name,"door_cleanup_command_failed",app::DoorEnd::launch_failed);
-            durable->activity(ready.durable_session_id,{app::CallerActivityKind::door_returned,clock.unix_seconds(),launch.door.name},{});
+            visit.finish(app::door_visit_result(result));
             if(result.end==app::DoorEnd::game_disconnect)assignment->stopping=true;
             return result.end;
         };
@@ -1019,6 +1029,7 @@ public:
             struct Restore{app::DoorAutomaticEvent& event;~Restore(){event=app::DoorAutomaticEvent::none;}}restore{active_door_event};
             return app::run_door_events(doors,event);
         };
+        if(ready.quick_logon) app::caller_event(app::CallerActivityKind::quick_logon);
         return app::run_menu_session(ports,app::MenuId::main,!ready.quick_logon);
     }
 };

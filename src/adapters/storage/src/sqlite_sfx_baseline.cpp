@@ -447,13 +447,25 @@ const SqliteMigration& sfx_file_removal_migration() {
     return migration;
 }
 
+const SqliteMigration& sfx_expanded_journal_migration() {
+    static const SqliteMigration migration{34, "expanded_caller_journals",
+        stored_definition_sha256(expanded_journal_sql), expanded_journal_sql};
+    return migration;
+}
+
+const SqliteMigration& sfx_attention_migration() {
+    static const SqliteMigration migration{35, "pending_sysop_alerts",
+        stored_definition_sha256(attention_ddl), attention_ddl};
+    return migration;
+}
+
 bool validate_sfx_shipping_database(sqlite3* database, const bool full_integrity) noexcept {
     try {
         std::int64_t version{}, application_id{}, foreign_keys{};
         if (!database || !read_int64(database, "PRAGMA user_version", &version)) return false;
         if (version == 1) return validate_sfx_baseline_database(database, full_integrity);
         std::string integrity;
-        if ((version < 2 || version > 33) || !read_int64(database, "PRAGMA application_id", &application_id) ||
+        if ((version < 2 || version > 35) || !read_int64(database, "PRAGMA application_id", &application_id) ||
             application_id != sfx_baseline_application_id ||
             !read_int64(database, "SELECT count(*) FROM pragma_foreign_key_check", &foreign_keys) ||
             foreign_keys || !exact_sequence(database) ||
@@ -491,9 +503,18 @@ bool validate_sfx_shipping_database(sqlite3* database, const bool full_integrity
             if (found == actual.end()) return false;
             actual.erase(found);
         }
-        for (const auto& required : journal_manifest()) {
+        for (const auto& required : journal_manifest(version >= 34)) {
             const auto found = std::find_if(actual.begin(), actual.end(), [&](const auto& object) {
                 return object_key(object) == object_key(required);
+            });
+            if (found == actual.end()) return false;
+            actual.erase(found);
+        }
+        if (version >= 35) {
+            const SfxBaselineSchemaObject required{SfxBaselineSchemaObjectKind::table,
+                "sfx_attention_pending",stored_definition_sha256(attention_ddl)};
+            const auto found = std::find_if(actual.begin(),actual.end(),[&](const auto& obj) {
+                return object_key(obj)==object_key(required);
             });
             if (found == actual.end()) return false;
             actual.erase(found);
@@ -573,6 +594,8 @@ bool validate_sfx_shipping_database(sqlite3* database, const bool full_integrity
         if(version>=31)lineage.push_back(&sfx_message_list_delete_migration());
         if(version>=32)lineage.push_back(&sfx_editor_migration());
         if(version>=33)lineage.push_back(&sfx_file_removal_migration());
+        if(version>=34)lineage.push_back(&sfx_expanded_journal_migration());
+        if(version>=35)lineage.push_back(&sfx_attention_migration());
         for (const auto* expected : lineage) {
             if (sqlite3_step(raw) != SQLITE_ROW || sqlite3_column_int(raw, 0) != expected->version ||
                 !sqlite3_column_text(raw, 1) || !sqlite3_column_text(raw, 2) ||
@@ -715,7 +738,7 @@ namespace sfx::adapters::storage {
 
 std::vector<SqliteMigration> sfx_storage_migrations() {
     return {internal::sfx_initial_baseline_migration(), internal::sfx_caller_journal_migration(),
-        internal::sfx_menu_preferences_migration(),internal::sfx_caller_utilities_migration(),internal::sfx_classic_information_migration(),internal::sfx_classic_delete_migration(),internal::sfx_other_board_text_migration(),internal::sfx_local_message_migration(),internal::sfx_message_admin_migration(),internal::sfx_message_group_migration(),internal::sfx_message_delete_migration(),internal::sfx_message_source_migration(),internal::sfx_message_maintenance_migration(),internal::sfx_qwk_migration(),internal::sfx_file_migration(),internal::sfx_door_migration(),internal::sfx_door_security_migration(),internal::sfx_door_program_migration(),internal::sfx_chat_migration(),internal::sfx_private_chat_migration(),internal::sfx_ftn_migration(),internal::sfx_ftn_mail_migration(),internal::sfx_optional_subject_migration(),internal::sfx_file_group_deletion_migration(),internal::sfx_ftn_wire_body_migration(),internal::sfx_ftn_subject_migration(),internal::sfx_message_location_migration(),internal::sfx_ftn_external_migration(),internal::sfx_ftn_recovery_migration(),internal::sfx_door_bulletin_migration(),internal::sfx_message_list_delete_migration(),internal::sfx_editor_migration(),internal::sfx_file_removal_migration()};
+        internal::sfx_menu_preferences_migration(),internal::sfx_caller_utilities_migration(),internal::sfx_classic_information_migration(),internal::sfx_classic_delete_migration(),internal::sfx_other_board_text_migration(),internal::sfx_local_message_migration(),internal::sfx_message_admin_migration(),internal::sfx_message_group_migration(),internal::sfx_message_delete_migration(),internal::sfx_message_source_migration(),internal::sfx_message_maintenance_migration(),internal::sfx_qwk_migration(),internal::sfx_file_migration(),internal::sfx_door_migration(),internal::sfx_door_security_migration(),internal::sfx_door_program_migration(),internal::sfx_chat_migration(),internal::sfx_private_chat_migration(),internal::sfx_ftn_migration(),internal::sfx_ftn_mail_migration(),internal::sfx_optional_subject_migration(),internal::sfx_file_group_deletion_migration(),internal::sfx_ftn_wire_body_migration(),internal::sfx_ftn_subject_migration(),internal::sfx_message_location_migration(),internal::sfx_ftn_external_migration(),internal::sfx_ftn_recovery_migration(),internal::sfx_door_bulletin_migration(),internal::sfx_message_list_delete_migration(),internal::sfx_editor_migration(),internal::sfx_file_removal_migration(), internal::sfx_expanded_journal_migration(),internal::sfx_attention_migration()};
 }
 
 }  // namespace sfx::adapters::storage

@@ -309,14 +309,13 @@ void AlphaOperationalJournal::writer() noexcept {
                             event.kind==app::OperationalKind::botgate_timed_out;
                         const bool feed=event.kind==app::OperationalKind::feed_update_failed;
                         if (gate || feed) {
-                            const unsigned index=feed ? 1 : 0;
-                            if (attention_counts[index]!=UINT64_MAX) ++attention_counts[index];
-                            auto& notice=attention_records[index];
+                            app::AttentionRecord notice;
                             notice.kind=feed ? app::AttentionKind::botgate_feed_failure : app::AttentionKind::botgate_security;
                             notice.utc_seconds=decoded->utc_seconds;
-                            if (attention_counts[index]==1) { notice.source_ip=event.context.source_ip; notice.node=event.context.node; }
-                            else if (notice.source_ip!=event.context.source_ip || notice.node!=event.context.node) { notice.source_ip.clear(); notice.node=0; }
+                            notice.source_ip=event.context.source_ip;
+                            notice.node=event.context.node;
                             notice.diagnostic=event.context.diagnostic_code;
+                            attention(notice);
                         }
                     }
                 }
@@ -381,7 +380,7 @@ void AlphaOperationalJournal::attention_sink(std::function<void(app::AttentionRe
 void AlphaOperationalJournal::dispatch_clamav_attention(app::AttentionRecord record){
     std::lock_guard<std::mutex> delivery(clamav_delivery_mutex_);std::function<void(app::AttentionRecord)> sink;
     {std::lock_guard<std::mutex> lock(file_mutex_);sink=attention_;}
-    if(sink)sink(std::move(record));else if(clamav_pending_attention_.size()<32)clamav_pending_attention_.push_back(std::move(record));else mark_event_failed();
+    if(sink)sink(std::move(record));else if(clamav_pending_attention_.size()<256)clamav_pending_attention_.push_back(std::move(record));else mark_event_failed();
 }
 void AlphaOperationalJournal::clamav_health(bool scanning,bool healthy,bool usable,std::string diagnostic)noexcept{
     try{
