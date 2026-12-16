@@ -83,6 +83,7 @@ set(required_tables
     sfx_caller_number_state
     sfx_caller_journals
     sfx_caller_journal_publication
+    sfx_attention_pending
     sfx_account_menu_preferences
     sfx_caller_daily_seconds
     sfx_chat_configuration
@@ -100,8 +101,8 @@ set(required_tables
     sfx_message_presentation_policy
 )
 list(LENGTH required_tables table_count)
-if(NOT table_count EQUAL 39)
-    message(FATAL_ERROR "prepared-query table inventory is ${table_count}, expected 39")
+if(NOT table_count EQUAL 40)
+    message(FATAL_ERROR "prepared-query table inventory is ${table_count}, expected 40")
 endif()
 
 # Header filenames such as sqlite_sfx_baseline.hpp are not SQL identities.
@@ -120,4 +121,4 @@ if(NOT "${observed_tables}" STREQUAL "${required_tables}")
 endif()
 
 message(STATUS
-    "SFX storage operation surface audit passed: 58 forwards, 39 prepared-query table identities")
+    "SFX storage operation surface audit passed: 58 forwards, 40 prepared-query table identities")
